@@ -25,6 +25,12 @@ public class PositionService {
     private double totalVolume = 0.0;
     private int totalTrades = 0;
 
+    /** Optional so PositionService can still be built with {@code new} in tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private EdgeTracker edgeTracker;
+
+    void setEdgeTracker(EdgeTracker edgeTracker) { this.edgeTracker = edgeTracker; }
+
     @Data
     public static class Position {
         private String tokenId;
@@ -85,6 +91,8 @@ public class PositionService {
                 else grossLosses += realizedTradePnL;
                 log.info("💰 REALIZED PROFIT (SHORT COVER): ${} on {}",
                     String.format("%.4f", realizedTradePnL), ticker);
+                // Short: "paid" is the buy-back price, "received" the original sale price
+                recordEdge(pos.getStrategy(), tokenId, closingQty, fillPrice, oldEntry, false);
             }
         } else {
             bankroll += tradeValue;
@@ -97,6 +105,7 @@ public class PositionService {
                 else grossLosses += realizedTradePnL;
                 log.info("💰 REALIZED PROFIT: ${} on {} (Price: {}, Entry: {})",
                     String.format("%.4f", realizedTradePnL), ticker, fillPrice, oldEntry);
+                recordEdge(pos.getStrategy(), tokenId, closingQty, oldEntry, fillPrice, true);
             }
         }
         
@@ -139,7 +148,19 @@ public class PositionService {
         }
     }
 
+    /**
+     * Logs the closed trade's edge. Pair legs are skipped: a single leg's result is meaningless
+     * on its own, so GabagoolService logs each pair as one trade when it settles.
+     */
+    private void recordEdge(String strategy, String tokenId, int qty, double paid, double received, boolean isLong) {
+        if (edgeTracker == null || qty <= 0) return;
+        if (strategy != null && GabagoolService.PAIR_STRATEGIES.contains(strategy)) return;
+        if (isLong) edgeTracker.recordClose(strategy, tokenId, qty, paid, received);
+        else edgeTracker.recordClose(strategy, tokenId, qty, paid, received, Double.NaN);
+    }
+
     public void updateMarkPrice(String tokenId, double mid) {
+        if (edgeTracker != null) edgeTracker.observeMark(tokenId, mid);
         Position pos = openPositions.get(tokenId);
         if (pos != null) {
             pos.setLastPrice(mid);
