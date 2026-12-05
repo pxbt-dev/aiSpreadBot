@@ -22,6 +22,7 @@ public class MarketScannerService {
     private final ClaudeAnalysisService claudeAnalysisService;
     private final PerformanceTracker performanceTracker;
     private final SimpMessagingTemplate messagingTemplate;
+    private final FeeModel feeModel;
     private final CopyOnWriteArrayList<ScannedMarket> activeMarkets = new CopyOnWriteArrayList<>();
 
     // Token-keyed caches populated during scan — used by RiskManagementService
@@ -34,7 +35,9 @@ public class MarketScannerService {
     public MarketScannerService(PolymarketService polymarketService,
                                 ClaudeAnalysisService claudeAnalysisService,
                                 PerformanceTracker performanceTracker,
-                                SimpMessagingTemplate messagingTemplate) {
+                                SimpMessagingTemplate messagingTemplate,
+                                FeeModel feeModel) {
+        this.feeModel            = feeModel;
         this.polymarketService   = polymarketService;
         this.claudeAnalysisService = claudeAnalysisService;
         this.performanceTracker  = performanceTracker;
@@ -42,10 +45,10 @@ public class MarketScannerService {
     }
 
     /**
-     * arbSpread = 1.0 − (YES_mid + NO_mid).
-     * Positive: sum < 1 → can buy both sides for < $1, guaranteed $1 payout.
-     * Negative: sum > 1 → can sell both sides for > $1, guaranteed profit.
-     * Zero (|arbSpread| < 0.03): market is consistent, no guaranteed arb.
+     * arbSpread = 1.0 − (YES_mid + NO_mid), from (possibly stale) Gamma snapshot prices.
+     * Diagnostic only: midpoints of a binary market always sum to ~$1 because the NO book
+     * mirrors the YES book, so this is NOT a tradable arb signal. Pair entries are decided
+     * on live best asks + fees in {@link GabagoolService#tryEnterPair}.
      */
     public record ScannedMarket(String tokenId, String noTokenId, String question, double mid, double noMid, double score, boolean isWeather, double arbSpread, java.time.Instant gameStartTime, double rewardPerGame) {}
 
@@ -226,6 +229,10 @@ public class MarketScannerService {
                                 tokenGameStartTimes.put(tokenId, gameStartTime);
                                 if (noTokenId != null) tokenGameStartTimes.put(noTokenId, gameStartTime);
                             }
+                            double feeRate = FeeModel.classifyRate(market.get("category"), question,
+                                isWeather, gameStartTime != null || rewardPerGame > 0);
+                            feeModel.registerToken(tokenId, feeRate);
+                            if (noTokenId != null) feeModel.registerToken(noTokenId, feeRate);
                             tokenRewardTiers.put(tokenId, rewardPerGame);
                             if (noTokenId != null) tokenRewardTiers.put(noTokenId, rewardPerGame);
                             return Mono.just(new ScannedMarket(tokenId, noTokenId, question, yesMid, noMid, score, isWeather, arbSpread, gameStartTime, rewardPerGame));
@@ -311,7 +318,7 @@ public class MarketScannerService {
         return new ArrayList<>(activeMarkets);
     }
 
-    private java.time.Instant parseInstant(Object raw) {
+    static java.time.Instant parseInstant(Object raw) {
         if (raw == null) return null;
         try { return java.time.Instant.parse(raw.toString()); }
         catch (Exception e) { return null; }
@@ -328,7 +335,7 @@ public class MarketScannerService {
      * Gamma v2 returns this as a JSON-encoded string array: "[\"123...\",\"456...\"]"
      * Returns ["", ""] on parse failure so callers can fall back to legacy tokens field.
      */
-    private String[] parseClobTokenIds(Object raw) {
+    static String[] parseClobTokenIds(Object raw) {
         if (raw == null) return new String[]{"", ""};
         try {
             String s = raw.toString().trim();
