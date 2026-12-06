@@ -1,0 +1,60 @@
+
+=== 15-minute windows, 5 min left: n=3000, Up rate=0.478 ===
+  coin flip 0.5  Brier 0.2500  logloss 0.6931  AUC 0.500  ECE 0.022
+  N(d2)          Brier 0.1330  logloss 0.4132  AUC 0.893  ECE 0.020
+  Kronos-mini    Brier 0.1457  logloss 0.4761  AUC 0.879  ECE 0.067
+  Brier Kronos-N(d2): +0.0127 ± 0.0021 (p=6.88e-10)  [negative = Kronos better]
+  LogLoss Kronos-N(d2): +0.0629 ± 0.0084 (p=7.14e-14)
+  CV logloss recalibrated N(d2) 0.4136 vs N(d2)+Kronos 0.4131: diff -0.0005 ± 0.0007 (p=0.444); weights nd2=0.85 kronos=0.09
+  calibration N(d2): [0.0,0.2) n=844 pred=0.07 obs=0.06; [0.2,0.4) n=453 pred=0.29 obs=0.27; [0.4,0.6) n=451 pred=0.50 obs=0.48; [0.6,0.8) n=465 pred=0.70 obs=0.70; [0.8,1.0) n=787 pred=0.93 obs=0.91
+  calibration Kronos: [0.0,0.2) n=1017 pred=0.05 obs=0.10; [0.2,0.4) n=291 pred=0.29 obs=0.29; [0.4,0.6) n=308 pred=0.50 obs=0.46; [0.6,0.8) n=350 pred=0.71 obs=0.62; [0.8,1.0) n=1034 pred=0.95 obs=0.86
+
+=== 15-minute windows, 15 min left: n=3000, Up rate=0.478 ===
+  coin flip 0.5  Brier 0.2500  logloss 0.6931  AUC 0.500  ECE 0.022
+  N(d2)          Brier 0.2500  logloss 0.6931  AUC 0.497  ECE 0.021
+  Kronos-mini    Brier 0.2864  logloss 0.7915  AUC 0.502  ECE 0.163
+  Brier Kronos-N(d2): +0.0364 ± 0.0035 (p=2.63e-24)  [negative = Kronos better]
+  LogLoss Kronos-N(d2): +0.0984 ± 0.0092 (p=2.96e-26)
+  CV logloss recalibrated N(d2) 0.6957 vs N(d2)+Kronos 0.6960: diff +0.0003 ± 0.0002 (p=0.0494); weights nd2=0.00 kronos=-0.00
+  calibration N(d2): [0.4,0.6) n=3000 pred=0.50 obs=0.48
+  calibration Kronos: [0.0,0.2) n=128 pred=0.14 obs=0.49; [0.2,0.4) n=603 pred=0.32 obs=0.47; [0.4,0.6) n=1216 pred=0.50 obs=0.48; [0.6,0.8) n=827 pred=0.69 obs=0.48; [0.8,1.0) n=226 pred=0.87 obs=0.49
+
+=== 15-minute windows, 2 min left: n=3000, Up rate=0.478 ===
+  coin flip 0.5  Brier 0.2500  logloss 0.6931  AUC 0.500  ECE 0.022
+  N(d2)          Brier 0.0792  logloss 0.2668  AUC 0.959  ECE 0.015
+  Kronos-mini    Brier 0.0893  logloss 0.3064  AUC 0.949  ECE 0.040
+  Brier Kronos-N(d2): +0.0102 ± 0.0018 (p=1.77e-08)  [negative = Kronos better]
+  LogLoss Kronos-N(d2): +0.0397 ± 0.0078 (p=3.98e-07)
+  CV logloss recalibrated N(d2) 0.2677 vs N(d2)+Kronos 0.2653: diff -0.0024 ± 0.0016 (p=0.142); weights nd2=0.64 kronos=0.20
+  calibration N(d2): [0.0,0.2) n=1190 pred=0.04 obs=0.04; [0.2,0.4) n=271 pred=0.29 obs=0.27; [0.4,0.6) n=214 pred=0.49 obs=0.48; [0.6,0.8) n=231 pred=0.70 obs=0.71; [0.8,1.0) n=1094 pred=0.96 obs=0.96
+  calibration Kronos: [0.0,0.2) n=1275 pred=0.03 obs=0.06; [0.2,0.4) n=187 pred=0.29 obs=0.27; [0.4,0.6) n=161 pred=0.50 obs=0.48; [0.6,0.8) n=158 pred=0.71 obs=0.61; [0.8,1.0) n=1219 pred=0.97 obs=0.93
+
+=== 5-minute windows, 2 min left: n=6000, Up rate=0.500 ===
+  coin flip 0.5  Brier 0.2500  logloss 0.6931  AUC 0.500  ECE 0.000
+  N(d2)          Brier 0.1264  logloss 0.3944  AUC 0.904  ECE 0.027
+  Kronos-mini    Brier 0.1477  logloss 0.4696  AUC 0.873  ECE 0.053
+  Brier Kronos-N(d2): +0.0213 ± 0.0019 (p=1.35e-29)  [negative = Kronos better]
+  LogLoss Kronos-N(d2): +0.0752 ± 0.0066 (p=3.77e-30)
+  CV logloss recalibrated N(d2) 0.3933 vs N(d2)+Kronos 0.3930: diff -0.0003 ± 0.0005 (p=0.519); weights nd2=1.02 kronos=0.07
+  calibration N(d2): [0.0,0.2) n=1606 pred=0.07 obs=0.06; [0.2,0.4) n=931 pred=0.30 obs=0.27; [0.4,0.6) n=962 pred=0.50 obs=0.51; [0.6,0.8) n=954 pred=0.70 obs=0.75; [0.8,1.0) n=1547 pred=0.93 obs=0.94
+  calibration Kronos: [0.0,0.2) n=1859 pred=0.06 obs=0.11; [0.2,0.4) n=694 pred=0.29 obs=0.32; [0.4,0.6) n=685 pred=0.50 obs=0.46; [0.6,0.8) n=767 pred=0.71 obs=0.64; [0.8,1.0) n=1995 pred=0.94 obs=0.88
+
+=== 5-minute windows, 1 min left: n=6000, Up rate=0.500 ===
+  coin flip 0.5  Brier 0.2500  logloss 0.6931  AUC 0.500  ECE 0.000
+  N(d2)          Brier 0.0538  logloss 0.1793  AUC 0.983  ECE 0.035
+  Kronos-mini    Brier 0.0857  logloss 0.2800  AUC 0.954  ECE 0.029
+  Brier Kronos-N(d2): +0.0319 ± 0.0020 (p=4.36e-58)  [negative = Kronos better]
+  LogLoss Kronos-N(d2): +0.1007 ± 0.0066 (p=1.28e-51)
+  CV logloss recalibrated N(d2) 0.1701 vs N(d2)+Kronos 0.1704: diff +0.0003 ± 0.0001 (p=0.00919); weights nd2=1.48 kronos=0.01
+  calibration N(d2): [0.0,0.2) n=2308 pred=0.03 obs=0.01; [0.2,0.4) n=466 pred=0.30 obs=0.20; [0.4,0.6) n=437 pred=0.50 obs=0.47; [0.6,0.8) n=455 pred=0.70 obs=0.80; [0.8,1.0) n=2334 pred=0.97 obs=0.99
+  calibration Kronos: [0.0,0.2) n=2369 pred=0.04 obs=0.05; [0.2,0.4) n=427 pred=0.29 obs=0.33; [0.4,0.6) n=322 pred=0.50 obs=0.44; [0.6,0.8) n=410 pred=0.71 obs=0.64; [0.8,1.0) n=2472 pred=0.97 obs=0.94
+
+=== 5-minute windows, 5 min left: n=6000, Up rate=0.500 ===
+  coin flip 0.5  Brier 0.2500  logloss 0.6931  AUC 0.500  ECE 0.000
+  N(d2)          Brier 0.2500  logloss 0.6932  AUC 0.511  ECE 0.002
+  Kronos-mini    Brier 0.2792  logloss 0.7702  AUC 0.505  ECE 0.145
+  Brier Kronos-N(d2): +0.0291 ± 0.0023 (p=1.21e-35)  [negative = Kronos better]
+  LogLoss Kronos-N(d2): +0.0770 ± 0.0059 (p=6.22e-38)
+  CV logloss recalibrated N(d2) 0.6938 vs N(d2)+Kronos 0.6939: diff +0.0001 ± 0.0002 (p=0.638); weights nd2=-7.39 kronos=0.03
+  calibration N(d2): [0.4,0.6) n=6000 pred=0.50 obs=0.50
+  calibration Kronos: [0.0,0.2) n=181 pred=0.14 obs=0.50; [0.2,0.4) n=1248 pred=0.32 obs=0.48; [0.4,0.6) n=2556 pred=0.50 obs=0.50; [0.6,0.8) n=1683 pred=0.69 obs=0.49; [0.8,1.0) n=332 pred=0.87 obs=0.55
