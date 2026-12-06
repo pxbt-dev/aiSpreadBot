@@ -295,7 +295,7 @@ public class BtcFairValueStrategy {
 
     // ─── Settlement ──────────────────────────────────────────────────────────
 
-    private void settleIfDue(Window w, Instant now) {
+    void settleIfDue(Window w, Instant now) {
         synchronized (w) {
             w.resting = BtcQuoteMath.Quote.NONE;
             if (w.fills.isEmpty()) { w.settled = true; return; }
@@ -303,7 +303,8 @@ public class BtcFairValueStrategy {
             w.nextSettleCheck = now.plusSeconds(15);
             w.settling = true;
         }
-        polymarket.fetchMarketBySlug(w.market.slug())
+        // closed=true: Gamma returns [] for a closed market without it, so nothing ever settled.
+        polymarket.fetchMarketBySlug(w.market.slug(), true)
             .doFinally(s -> w.settling = false)
             .subscribe(gm -> {
                 Boolean upWon = BtcUpDownMarket.resolvedUp(gm);

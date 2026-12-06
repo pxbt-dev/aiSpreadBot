@@ -57,6 +57,7 @@ public class DiagnosticsController {
             Map<String, Object> status = new LinkedHashMap<>();
             status.put("timestamp", Instant.now().toString());
             status.put("bankroll", positionService.getBankroll());
+            status.put("equity", positionService.getEquity());
             status.put("totalProfit", positionService.getTotalProfit());
             status.put("totalTrades", positionService.getTotalTrades());
             status.put("killSwitchActive", positionService.isKillSwitchActive());

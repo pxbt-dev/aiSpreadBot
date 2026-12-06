@@ -115,8 +115,17 @@ public class PolymarketService {
      */
     @SuppressWarnings("unchecked")
     public Mono<Map<String, Object>> fetchMarketBySlug(String slug) {
+        return fetchMarketBySlug(slug, false);
+    }
+
+    /**
+     * Gamma's {@code /markets?slug=} only returns open markets; once a market closes it answers
+     * {@code []} unless {@code closed=true} is passed. Use {@code closed = true} to read a
+     * resolved market's outcome prices.
+     */
+    public Mono<Map<String, Object>> fetchMarketBySlug(String slug, boolean closed) {
         return webClient.get()
-                .uri(GAMMA_BASE_URL + "/markets?slug=" + slug)
+                .uri(GAMMA_BASE_URL + "/markets?slug=" + slug + (closed ? "&closed=true" : ""))
                 .retrieve()
                 .bodyToMono(List.class)
                 .flatMap(list -> list.isEmpty() || !(list.get(0) instanceof Map)
