@@ -155,6 +155,8 @@ public class PositionService {
     private void recordEdge(String strategy, String tokenId, int qty, double paid, double received, boolean isLong) {
         if (edgeTracker == null || qty <= 0) return;
         if (strategy != null && GabagoolService.PAIR_STRATEGIES.contains(strategy)) return;
+        // BTC fair-value fills are logged per fill (maker vs taker) by BtcFairValueStrategy.
+        if (BtcFairValueStrategy.POSITION_TAG.equals(strategy)) return;
         if (isLong) edgeTracker.recordClose(strategy, tokenId, qty, paid, received);
         else edgeTracker.recordClose(strategy, tokenId, qty, paid, received, Double.NaN);
     }

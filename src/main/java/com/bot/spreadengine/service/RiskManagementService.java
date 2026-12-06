@@ -19,6 +19,9 @@ import org.springframework.stereotype.Service;
  * always looks like a big winner or a big loser, but the pair is locked and is held to
  * resolution. Exiting one leg would turn the hedge into an open directional bet.
  *
+ * BTC fair-value positions (BTC_FAIR_VALUE) are skipped too: they last at most 15 minutes and
+ * are held to resolution, where BtcFairValueStrategy settles them.
+ *
  * Exits are paper-filled at the best bid minus the taker fee, not at the midpoint.
  */
 @Service
@@ -74,6 +77,7 @@ public class RiskManagementService {
             double entryPrice = pos.getEntryPrice();
             if (entryPrice <= 0) continue;
             if (isPairLeg(pos)) continue; // hedged pair: held to resolution as a unit
+            if (BtcFairValueStrategy.POSITION_TAG.equals(pos.getStrategy())) continue; // settled by its strategy
 
             String tokenId = pos.getTokenId();
 
