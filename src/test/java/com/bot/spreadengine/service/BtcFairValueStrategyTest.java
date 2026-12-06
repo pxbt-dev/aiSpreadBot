@@ -1,0 +1,145 @@
+package com.bot.spreadengine.service;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.web.reactive.function.client.WebClient;
+
+import java.time.Instant;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
+
+class BtcFairValueStrategyTest {
+
+    private static final double EPS = 1e-9;
+
+    private PositionService positions;
+    private EdgeTracker edge;
+    private BtcFairValueStrategy strategy;
+    private BtcFairValueStrategy.Window w;
+    private Instant now;
+
+    @BeforeEach
+    void setUp() {
+        positions = new PositionService();
+        edge = new EdgeTracker(100, 2.0, "");
+        positions.setEdgeTracker(edge);
+        strategy = new BtcFairValueStrategy(
+            new BtcPriceFeed(WebClient.builder(), ""), mock(PolymarketService.class), positions, edge,
+            new PerformanceTracker(), new FeeModel(), mock(SimpMessagingTemplate.class));
+        strategy.halfSpread = 0.02;
+        strategy.takeBuffer = 0.01;
+        strategy.kellyFraction = 0.25;
+        strategy.maxOrderUsd = 5.0;
+        strategy.maxWindowExposurePct = 0.25;
+        strategy.stopQuotingSeconds = 15;
+        strategy.paperRoundUpToMin = true;
+
+        now = Instant.parse("2026-12-06T00:01:00Z");
+        Instant start = Instant.parse("2026-12-06T00:00:00Z");
+        w = new BtcFairValueStrategy.Window(new BtcUpDownMarket("btc-updown-5m-x", 5, start, start.plusSeconds(300),
+            "UP", "DOWN", 0.01, 5));
+        w.strike = 100_000;
+        w.strikeSource = "coinbase";
+    }
+
+    private static OrderBookTop book(double bid, double ask) {
+        return new OrderBookTop(bid, 100, ask, 100);
+    }
+
+    @Test
+    void restsMakerQuoteAroundFair() {
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
+        assertEquals(0.53, w.resting.bid(), EPS);
+        assertEquals(0.57, w.resting.ask(), EPS);
+        assertEquals(5, w.bidQty);
+        assertEquals(5, w.askQty);
+        assertTrue(w.fills.isEmpty(), "resting quotes are not fills");
+        assertTrue(positions.getPositions().isEmpty());
+    }
+
+    @Test
+    void makerFillsOnlyWhenBookTradesThroughThenSettlesIntoEdgeTracker() {
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
+        // Offer arrives AT our bid: we would be queued, no fill
+        strategy.onBook(w, book(0.40, 0.53), 0.50, 0.5, now.plusSeconds(1));
+        assertTrue(w.fills.isEmpty());
+
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now.plusSeconds(2));
+        strategy.onBook(w, book(0.40, 0.52), 0.50, 0.5, now.plusSeconds(3));
+        assertEquals(1, w.fills.size());
+        BtcFairValueStrategy.Fill f = w.fills.get(0);
+        assertTrue(f.up() && f.maker());
+        assertEquals(5, f.qty());
+        assertEquals(0.53, f.price(), EPS);
+        assertEquals(0.0, f.fee(), EPS, "makers pay no fee");
+        assertEquals(PositionService.INITIAL_BANKROLL - 2.65, positions.getBankroll(), 1e-9);
+
+        strategy.settle(w, true);
+        assertTrue(w.settled);
+        assertEquals(1, edge.edgeStats(BtcFairValueStrategy.MAKER_TAG).n());
+        assertEquals(0.47, edge.getTrades().get(0).edge(), EPS);
+        assertEquals(0, edge.edgeStats(BtcFairValueStrategy.POSITION_TAG).n(), "no double count via PositionService");
+        assertTrue(positions.getPositions().isEmpty(), "position redeemed");
+        assertEquals(PositionService.INITIAL_BANKROLL - 2.65 + 5.0, positions.getBankroll(), 1e-9);
+
+        strategy.settle(w, true); // idempotent
+        assertEquals(1, edge.getTrades().size());
+    }
+
+    @Test
+    void askSideFillBuysDown() {
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
+        strategy.onBook(w, book(0.58, 0.70), 0.60, 0.5, now.plusSeconds(1)); // someone bids 0.58 > our 0.57 ask
+        assertEquals(1, w.fills.size());
+        BtcFairValueStrategy.Fill f = w.fills.get(0);
+        assertFalse(f.up());
+        assertEquals(0.43, f.price(), EPS, "Up ask 0.57 = Down bid 0.43");
+        strategy.settle(w, false);
+        assertEquals(0.57, edge.getTrades().get(0).edge(), EPS);
+    }
+
+    @Test
+    void takesCheapOfferAfterFeeAndRecordsTakerEdge() {
+        strategy.onBook(w, book(0.40, 0.60), 0.70, 0.5, now);
+        assertEquals(1, w.fills.size());
+        BtcFairValueStrategy.Fill f = w.fills.get(0);
+        assertFalse(f.maker());
+        assertTrue(f.up());
+        assertEquals(0.60, f.price(), EPS);
+        assertEquals(FeeModel.takerFee(5, 0.60, 0.07), f.fee(), EPS);
+        assertFalse(w.resting.hasBid() || w.resting.hasAsk(), "no quotes in the cycle we took");
+
+        strategy.settle(w, false);
+        EdgeTracker.EdgeTrade t = edge.getTrades().get(0);
+        assertEquals(BtcFairValueStrategy.TAKER_TAG, t.strategy());
+        assertEquals(-(0.60 + 0.07 * 0.60 * 0.40), t.edge(), 1e-6);
+    }
+
+    @Test
+    void doesNotTakeWhenFeeEatsTheGap() {
+        // fair 0.53 vs ask 0.50: gap 3pt, fee 1.75pt, buffer 1pt → 0.25pt short
+        strategy.onBook(w, book(0.40, 0.50), 0.525, 0.5, now);
+        assertTrue(w.fills.isEmpty());
+    }
+
+    @Test
+    void stopsQuotingNearTheEndButStillCountsFills() {
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
+        Instant late = w.market.end().minusSeconds(10);
+        strategy.onBook(w, book(0.40, 0.52), 0.55, 0.5, late);
+        assertEquals(1, w.fills.size(), "quote that was resting can still be hit");
+        assertFalse(w.resting.hasBid() || w.resting.hasAsk(), "no new quotes inside the cutoff");
+    }
+
+    @Test
+    void windowExposureCapLimitsFills() {
+        // Bankroll $16.69 × 25% = $4.17 per window: one 5-share fill at 0.53 leaves $1.52,
+        // too little for another 5-share order, so the next bid isn't posted.
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
+        strategy.onBook(w, book(0.40, 0.52), 0.55, 0.5, now.plusSeconds(1));
+        assertEquals(1, w.fills.size());
+        assertFalse(w.resting.hasBid());
+    }
+}

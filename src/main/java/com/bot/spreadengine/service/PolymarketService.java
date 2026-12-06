@@ -110,6 +110,25 @@ public class PolymarketService {
     }
 
     /**
+     * Fetches one Gamma market by slug (e.g. {@code btc-updown-5m-1765000800}).
+     * Empty when the market doesn't exist (yet) or Gamma can't be reached.
+     */
+    @SuppressWarnings("unchecked")
+    public Mono<Map<String, Object>> fetchMarketBySlug(String slug) {
+        return webClient.get()
+                .uri(GAMMA_BASE_URL + "/markets?slug=" + slug)
+                .retrieve()
+                .bodyToMono(List.class)
+                .flatMap(list -> list.isEmpty() || !(list.get(0) instanceof Map)
+                        ? Mono.<Map<String, Object>>empty()
+                        : Mono.just((Map<String, Object>) list.get(0)))
+                .onErrorResume(e -> {
+                    log.debug("Gamma lookup failed for slug {}: {}", slug, e.getMessage());
+                    return Mono.empty();
+                });
+    }
+
+    /**
      * Fetches live prices for a specific market asset.
      */
     public Mono<Map<String, Object>> getMarketPrice(String assetId) {

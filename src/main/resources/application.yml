@@ -19,3 +19,23 @@ edge:
   min-trades-for-live: 100
   min-t-stat: 2.0
   log-path: data/edge-trades.jsonl
+
+# BTC Up/Down fair-price quoting (BtcFairValueStrategy). Paper only: it never places real orders.
+# Quotes Polymarket's 5m/15m "Bitcoin Up or Down" markets around N(d2) from the BTC feed below.
+btc-feed:
+  sources: coinbase,binance    # tried in order each second; Coinbase is USD like Chainlink BTC/USD
+btc-fv:
+  enabled: true
+  periods: 5,15                # window lengths in minutes
+  twap-window-seconds: 60      # markets settle on Chainlink's 60s TWAP; 0 = plain end price
+  half-spread: 0.02            # maker quote = fair ∓ this, rounded to the tick
+  take-buffer: 0.01            # take only if fair − (ask + taker fee) > this
+  kelly-fraction: 0.25         # fraction of full Kelly (capped at 0.5)
+  max-order-usd: 5.0           # per order; the 25% window cap usually binds first
+  max-window-exposure-pct: 0.25
+  stop-quoting-seconds: 15     # pull quotes this close to the end
+  vol-lookback-minutes: 30
+  vol-min-samples: 120
+  vol-floor: 0.15
+  vol-cap: 3.0
+  paper-round-up-to-min: true  # paper: round a positive-Kelly order up to the 5-share minimum

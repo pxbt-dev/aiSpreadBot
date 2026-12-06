@@ -23,6 +23,21 @@ Every 2 seconds, the bot posts bid/ask quotes on liquid non-weather markets with
 - Adjusted by Wyckoff market phase (accumulation/distribution)
 - Adjusted by solar geomagnetic activity (AP index), which acts as a systemic volatility multiplier
 
+### BTC Up/Down fair-price quoting (paper only)
+`BtcFairValueStrategy` trades Polymarket's 5-minute and 15-minute "Bitcoin Up or Down" markets
+(slugs `btc-updown-5m-<start>` / `btc-updown-15m-<start>`, found by computing the slug for the
+current window). Every second it:
+- prices Up at **N(d2)**, d2 = (ln(S/K) − σ²τ/2)/(σ√τ), with K = BTC at the window open, S = spot,
+  σ = 30-minute realised vol, τ = minutes left / 525,600, zero drift. The time is shortened to account
+  for the markets settling on Chainlink's 60-second BTC/USD TWAP (`btc-fv.twap-window-seconds`).
+- **takes** an offer only if fair − (ask + taker fee 0.07·p(1−p)) > `btc-fv.take-buffer`;
+- otherwise rests post-only **maker** quotes at fair ∓ `btc-fv.half-spread` (maker fee 0). A paper
+  maker fill needs the book to trade *through* the quote, not just touch it.
+- holds to resolution and logs every fill to the edge tracker as `BTC_FV_MAKER` or `BTC_FV_TAKER`.
+
+BTC spot comes from Coinbase BTC-USD (Binance as fallback), polled once a second (`BtcPriceFeed`).
+It never sends real orders. Live state: `GET /api/btc-fair-value`.
+
 ### Trade gates
 A trade is placed only when **all** of the following pass:
 - Net EV > 0 after fees
