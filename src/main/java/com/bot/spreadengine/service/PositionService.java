@@ -188,8 +188,22 @@ public class PositionService {
         return new java.util.ArrayList<>(tradeHistory);
     }
 
+    /**
+     * Cash plus open positions at their last mark (longs add size × mark, shorts owe it).
+     * Cash alone drops by the full cost of every open buy, so a few held-to-resolution
+     * positions looked like a 40% loss and tripped the kill switch.
+     */
+    public synchronized double getEquity() {
+        double marked = 0.0;
+        for (Position p : openPositions.values()) {
+            double value = p.getSize() * p.getLastPrice();
+            marked += "SELL".equalsIgnoreCase(p.getSide()) ? -value : value;
+        }
+        return bankroll + marked;
+    }
+
     public boolean isKillSwitchActive() {
-        return bankroll < INITIAL_BANKROLL * (1.0 - KILL_SWITCH_DRAWDOWN_PCT);
+        return getEquity() < INITIAL_BANKROLL * (1.0 - KILL_SWITCH_DRAWDOWN_PCT);
     }
 
     public Map<String, Position> getPositionMap() { return openPositions; }
