@@ -14,6 +14,12 @@ import org.springframework.stereotype.Service;
  *                      HIGH-REWARD markets (EPL, NBA, UFC…) are kept open for live rewards
  *  - Position cap:     refuse new entries beyond 25% of bankroll per token
  *  - Kill switch:      halt all new trades if bankroll drops 40% from start
+ *
+ * Legs of hedged YES+NO pairs (GABAGOOL / STRUCTURAL_ARB) are skipped: each leg on its own
+ * always looks like a big winner or a big loser, but the pair is locked and is held to
+ * resolution. Exiting one leg would turn the hedge into an open directional bet.
+ *
+ * Exits are paper-filled at the best bid minus the taker fee, not at the midpoint.
  */
 @Service
 @Slf4j
@@ -33,12 +39,15 @@ public class RiskManagementService {
     private final SimpMessagingTemplate messagingTemplate;
     private final MarketScannerService marketScanner;
     private final PerformanceTracker performanceTracker;
+    private final FeeModel feeModel;
 
     public RiskManagementService(PositionService positionService,
                                  PolymarketService polymarketService,
                                  SimpMessagingTemplate messagingTemplate,
                                  MarketScannerService marketScanner,
-                                 PerformanceTracker performanceTracker) {
+                                 PerformanceTracker performanceTracker,
+                                 FeeModel feeModel) {
+        this.feeModel            = feeModel;
         this.positionService     = positionService;
         this.polymarketService   = polymarketService;
         this.messagingTemplate   = messagingTemplate;
@@ -64,6 +73,7 @@ public class RiskManagementService {
         for (PositionService.Position pos : positionService.getPositions()) {
             double entryPrice = pos.getEntryPrice();
             if (entryPrice <= 0) continue;
+            if (isPairLeg(pos)) continue; // hedged pair: held to resolution as a unit
 
             String tokenId = pos.getTokenId();
 
@@ -78,9 +88,7 @@ public class RiskManagementService {
                     if (minutesUntilStart >= 0 && minutesUntilStart <= PRE_EVENT_EXIT_MINUTES) {
                         log.warn("⏰ PRE-EVENT EXIT ({}$/game, {}min to start): {} x{}",
                             (int) rewardPerGame, minutesUntilStart, pos.getTicker(), pos.getSize());
-                        polymarketService.getMidpoint(tokenId).subscribe(
-                            mid -> exitPosition(pos, mid > 0 ? mid : entryPrice, "STOP_LOSS"),
-                            err -> exitPosition(pos, entryPrice, "STOP_LOSS"));
+                        exitAtBid(pos, entryPrice, "STOP_LOSS");
                         continue;
                     }
                 }
@@ -103,14 +111,48 @@ public class RiskManagementService {
                         pos.getTicker(), entryPrice, mid,
                         String.format("%.3f", absoluteLoss),
                         String.format("%.2f", MAX_LOSS_PER_POSITION));
-                    exitPosition(pos, mid, "STOP_LOSS");
+                    exitAtBid(pos, mid, "STOP_LOSS");
                 } else if (pnlPct >= TAKE_PROFIT_PCT) {
                     log.info("✅ TAKE-PROFIT: {} entry={} mark={} pnl=+{:.1f}%",
                         pos.getTicker(), entryPrice, mid, pnlPct * 100);
-                    exitPosition(pos, mid, "TAKE_PROFIT");
+                    exitAtBid(pos, mid, "TAKE_PROFIT");
                 }
             }, err -> log.debug("Risk check mid unavailable for {}: {}", tokenId, err.getMessage()));
         }
+    }
+
+    /** True for legs of hedged YES+NO pairs, which must never be exited one leg at a time. */
+    static boolean isPairLeg(PositionService.Position pos) {
+        return pos.getStrategy() != null && GabagoolService.PAIR_STRATEGIES.contains(pos.getStrategy());
+    }
+
+    /** Tokens with an exit already in flight, so the 3s loop can't fire the same exit twice. */
+    private final java.util.Set<String> exitsInFlight = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * Paper-exits a position as a taker: a long sells at the best bid minus the fee, a short
+     * buys back at the best ask plus the fee. If the book can't be read, falls back to
+     * {@code fallbackPrice} adjusted by the fee so the stop still fires.
+     */
+    private void exitAtBid(PositionService.Position pos, double fallbackPrice, String reason) {
+        if (!exitsInFlight.add(pos.getTokenId())) return;
+        boolean isLong = pos.getSide().equalsIgnoreCase("BUY");
+        double rate = feeModel.rateForToken(pos.getTokenId());
+        java.util.function.DoubleUnaryOperator withFee = px -> isLong
+            ? FeeModel.effectiveSellPrice(px, rate)
+            : FeeModel.effectiveBuyPrice(px, rate);
+        polymarketService.getOrderBook(pos.getTokenId())
+            .map(OrderBookTop::fromBook)
+            .defaultIfEmpty(OrderBookTop.EMPTY)
+            .doFinally(sig -> exitsInFlight.remove(pos.getTokenId()))
+            .subscribe(book -> {
+                double px = isLong
+                    ? (book.hasBid() ? book.bestBid() : fallbackPrice)
+                    : (book.hasAsk() ? book.bestAsk() : fallbackPrice);
+                if (positionService.getPositionMap().containsKey(pos.getTokenId())) {
+                    exitPosition(pos, withFee.applyAsDouble(px), reason);
+                }
+            }, err -> exitPosition(pos, withFee.applyAsDouble(fallbackPrice), reason));
     }
 
     private void exitPosition(PositionService.Position pos, double mid, String reason) {

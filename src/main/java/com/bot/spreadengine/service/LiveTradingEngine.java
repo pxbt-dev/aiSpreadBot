@@ -66,6 +66,13 @@ public class LiveTradingEngine {
     @Autowired
     private PerformanceTracker performanceTracker;
 
+    @Autowired
+    private FeeModel feeModel;
+
+    @Autowired
+    @org.springframework.context.annotation.Lazy
+    private GabagoolService gabagoolService;
+
     private double currentConfidence = 0.0;
     private String currentAuditNote = "READY";
     private double sentimentScore = 0.0;
@@ -131,34 +138,8 @@ public class LiveTradingEngine {
             }, error -> log.error("Error in executeMarketMaking: {}", error.getMessage()));
     }
 
-    // Minimum arbSpread to enter a pure structural arb (covers 2% Polymarket fee per leg)
-    private static final double PURE_ARB_THRESHOLD = 0.04;
     // Gap threshold below which we consider the arb closed and exit any open position
     private static final double GAP_CLOSE_THRESHOLD = 0.05;
-    // Polymarket taker fee (2%) deducted from EV before entry decision
-    private static final double POLYMARKET_FEE = 0.02;
-
-    /**
-     * Favourite-longshot bias calibration: prediction markets systematically overprice
-     * high-probability outcomes and underprice longshots. Correcting for this gives a
-     * more accurate effective market price before computing edge.
-     */
-    private double calibrateMarketPrice(double rawMid) {
-        if (rawMid >= 0.85) return rawMid - 0.07;
-        if (rawMid >= 0.70) return rawMid - 0.03;
-        if (rawMid <= 0.10) return rawMid + 0.03;
-        if (rawMid <= 0.20) return rawMid + 0.015;
-        return rawMid;
-    }
-
-    /**
-     * EV = P_true × (1 / p_mkt) - 1, net of fee.
-     * Positive net EV is required for entry.
-     */
-    private double computeExpectedValue(double pTrue, double calibratedPMkt, double fee) {
-        if (calibratedPMkt <= 0) return -1.0;
-        return pTrue * (1.0 / calibratedPMkt) - 1.0 - fee;
-    }
 
     /**
      * Coefficient of Variation across independent probability signals.
@@ -172,16 +153,14 @@ public class LiveTradingEngine {
     }
 
     /**
-     * Empirical Kelly: f* = (p×b − q) / b, then scaled by (1 − CV) and halved.
-     * b = (1 − p_mkt) / p_mkt (net odds). Hard-capped at 10% bankroll / $2 absolute.
+     * Empirical Kelly on the all-in entry cost c = ask + taker fee:
+     * f* = (p − c) / (1 − c), then scaled by (1 − CV) and halved.
+     * Hard-capped at 10% bankroll / $2 absolute.
      */
-    private double computeEmpiricalKelly(double pTrue, double calibratedPMkt, double cv, double bankroll) {
-        if (calibratedPMkt <= 0 || calibratedPMkt >= 1.0) return 0.0;
-        double b = (1.0 - calibratedPMkt) / calibratedPMkt;
-        double q = 1.0 - pTrue;
-        double fStar = Math.max(0.0, (pTrue * b - q) / b);
-        double fEmp = fStar * (1.0 - cv);   // shrink when signals disagree
-        double halfKelly = fEmp * 0.5;       // half-Kelly as per formula reference
+    private double computeEmpiricalKelly(double pTrue, double effectiveCost, double cv, double bankroll) {
+        double fStar = TradeMath.kellyFraction(pTrue, effectiveCost);
+        double fEmp = fStar * Math.max(0.0, 1.0 - cv); // shrink when signals disagree
+        double halfKelly = fEmp * 0.5;
         return Math.min(bankroll * halfKelly, Math.min(bankroll * 0.10, 2.00));
     }
 
@@ -198,8 +177,9 @@ public class LiveTradingEngine {
             ? market.question().substring(0, 37) + "..."
             : market.question();
         // Fetch full NOAA conditions (precip, tempC, humidity) alongside the market mid
-        weatherService.getCurrentConditions()
-            .zipWith(polymarketService.getMidpoint(tokenId).onErrorResume(e -> Mono.empty()))
+        Mono.zip(weatherService.getCurrentConditions(),
+                 polymarketService.getMidpoint(tokenId).onErrorResume(e -> Mono.empty()),
+                 polymarketService.getOrderBook(tokenId).map(OrderBookTop::fromBook).defaultIfEmpty(OrderBookTop.EMPTY))
             .doFinally(signal -> weatherArbRunning.set(false))
             .subscribe(tuple -> {
                 double[] noaa   = tuple.getT1();
@@ -207,29 +187,42 @@ public class LiveTradingEngine {
                 double tempC    = noaa[1];
                 double humidity = noaa[2];
                 double marketProb = tuple.getT2();
+                OrderBookTop book = tuple.getT3();
                 double gap = Math.abs(noaaProb - marketProb);
 
-                // --- 1. Calibration: remove favourite-longshot bias from market price
-                double calibratedMarketProb = calibrateMarketPrice(marketProb);
+                // --- 1. Price we would actually pay: best ask + taker fee
+                double feeRate = feeModel.rateForToken(tokenId);
+                double entryCost = book.hasAsk() ? FeeModel.effectiveBuyPrice(book.bestAsk(), feeRate) : 0.0;
 
-                // --- 2. Expected Value (net of Polymarket fee)
-                double netEV = computeExpectedValue(noaaProb, calibratedMarketProb, POLYMARKET_FEE);
+                // --- 2. Expected value per dollar at that all-in cost (fee already included)
+                double netEV = book.hasAsk() ? TradeMath.expectedValuePerDollar(noaaProb, entryCost) : -1.0;
 
-                log.info("🌡️ NOAA conditions — precip={:.2f} temp={:.1f}°C humidity={:.2f} | mkt={:.3f} calibrated={:.3f} netEV={:.3f}",
-                    noaaProb, tempC, humidity, marketProb, calibratedMarketProb, netEV);
+                log.info("🌡️ NOAA conditions — precip={} temp={}°C humidity={} | mid={} ask={} cost w/ fee={} netEV={}",
+                    String.format("%.2f", noaaProb), String.format("%.1f", tempC), String.format("%.2f", humidity),
+                    String.format("%.3f", marketProb), String.format("%.3f", book.bestAsk()),
+                    String.format("%.4f", entryCost), String.format("%.3f", netEV));
 
                 // Gap-reversal exit: if the arb has closed, exit any open position
                 PositionService.Position openPos = positionService.getPositionMap().get(tokenId);
                 if (openPos != null && gap < GAP_CLOSE_THRESHOLD) {
-                    log.info("📉 ARB CLOSED (gap={:.3f}) — exiting {} x{}", gap, openPos.getTicker(), openPos.getSize());
+                    if (!book.hasBid()) {
+                        log.info("📉 ARB CLOSED (gap={}) but no bid to sell into — holding {}",
+                            String.format("%.3f", gap), openPos.getTicker());
+                        return;
+                    }
+                    // Paper exit at the best bid minus the taker fee
+                    double exitPrice = FeeModel.effectiveSellPrice(book.bestBid(), feeRate);
+                    log.info("📉 ARB CLOSED (gap={}) — exiting {} x{} @ bid {} (net {})",
+                        String.format("%.3f", gap), openPos.getTicker(), openPos.getSize(),
+                        String.format("%.3f", book.bestBid()), String.format("%.4f", exitPrice));
                     // Feed real outcome back into WEKA before closing the position
-                    double outcome = marketProb > openPos.getEntryPrice() ? 1.0 : 0.0;
+                    double outcome = exitPrice > openPos.getEntryPrice() ? 1.0 : 0.0;
                     wekaService.recordTradeOutcome(tokenId, outcome);
-                    double gapCloseRealizedPnL = (marketProb - openPos.getEntryPrice()) * openPos.getSize();
+                    double gapCloseRealizedPnL = (exitPrice - openPos.getEntryPrice()) * openPos.getSize();
                     performanceTracker.record(tokenId, gapCloseRealizedPnL, "WEATHER_ARB", false);
-                    positionService.addTrade(tokenId, openPos.getTicker(), "SELL", openPos.getSize(), marketProb, "WEATHER_ARB");
+                    positionService.addTrade(tokenId, openPos.getTicker(), "SELL", openPos.getSize(), exitPrice, "WEATHER_ARB");
                     messagingTemplate.convertAndSend("/topic/events",
-                        new SpreadEvent("TRADE", String.format("ARB CLOSED EXIT: gap=%.1f%% @ $%.3f", gap * 100, marketProb), 0));
+                        new SpreadEvent("TRADE", String.format("ARB CLOSED EXIT: gap=%.1f%% @ $%.3f", gap * 100, exitPrice), 0));
                     return;
                 }
 
@@ -275,9 +268,12 @@ public class LiveTradingEngine {
                     if (netEV > 0.0 && !isSpring && finalConfidence > 0.6) {
                         // --- 4. Empirical Kelly sizing: f* × (1 - CV) × 0.5 half-Kelly
                         double bankroll = positionService.getBankroll();
-                        double kellySize = computeEmpiricalKelly(noaaProb, calibratedMarketProb, signalCV, bankroll);
-                        double tradePrice = tuple.getT2();
-                        int qty = tradePrice > 0 ? (int)(kellySize / tradePrice) : 0;
+                        double kellySize = computeEmpiricalKelly(noaaProb, entryCost, signalCV, bankroll);
+                        // Paper fill at the best ask plus taker fee, no more shares than the ask shows
+                        double tradePrice = entryCost;
+                        int qty = tradePrice > 0
+                            ? (int) Math.min(Math.floor(kellySize / tradePrice), Math.floor(book.askSize()))
+                            : 0;
 
                         log.info("📐 Empirical Kelly: f*×(1-CV={:.2f})×0.5 → size=${:.3f} qty={}",
                             signalCV, kellySize, qty);
@@ -326,71 +322,39 @@ public class LiveTradingEngine {
             }, error -> log.error("Error in executeWeatherArb: {}", error.getMessage()));
     }
 
+    /** Round-robin cursor so each 15s cycle checks the next scanner market's order books. */
+    private int pureArbCursor = 0;
+
     /**
-     * Pure structural arbitrage: if YES + NO midpoints sum to < 1 - fees, buying both legs
-     * guarantees profit regardless of outcome (gabagool-style). No NOAA or WEKA required.
-     * Fires every 15 seconds across all scanned markets.
+     * Pure structural arbitrage across the scanner's markets. Each cycle checks one market's
+     * live YES and NO order books through {@link GabagoolService#tryEnterPair}, which only
+     * enters when buying equal shares at the best asks locks in a profit after taker fees.
+     * Going through GabagoolService also stops this engine and the Gabagool scanner from
+     * entering the same market twice.
      */
     @Scheduled(fixedRate = 15000)
     public void executePureArb() {
         if (riskManagementService.isKillSwitchActive()) return;
+        List<MarketScannerService.ScannedMarket> markets = marketScanner.getActiveMarkets().stream()
+            .filter(m -> m.noTokenId() != null && !m.noTokenId().isEmpty())
+            .toList();
+        if (markets.isEmpty()) return;
         if (!pureArbRunning.compareAndSet(false, true)) return;
 
-        boolean subscribed = false;
-        for (MarketScannerService.ScannedMarket market : marketScanner.getActiveMarkets()) {
-            // Pre-filter using cached scan prices — avoids CLOB calls for obvious non-arbs
-            if (market.arbSpread() <= PURE_ARB_THRESHOLD) continue;
+        MarketScannerService.ScannedMarket market = markets.get(Math.floorMod(pureArbCursor++, markets.size()));
+        String ticker = market.question().length() > 35
+            ? market.question().substring(0, 32) + "..."
+            : market.question();
+        double budget = Math.min(positionService.getBankroll() * 0.06, 3.00); // both legs together
 
-            String yesTokenId = market.tokenId();
-            String noTokenId  = market.noTokenId();
-            if (noTokenId == null || noTokenId.isEmpty()) continue;
-
-            String ticker = market.question().length() > 35
-                ? market.question().substring(0, 32) + "..."
-                : market.question();
-
-            // Fetch live CLOB prices before committing — scan prices can be up to 1hr stale
-            polymarketService.getMidpoint(yesTokenId)
-                .zipWith(polymarketService.getMidpoint(noTokenId).onErrorReturn(0.0))
-                .doFinally(signal -> pureArbRunning.set(false))
-                .subscribe((prices) -> {
-                    double yesMid = prices.getT1();
-                    double noMid  = prices.getT2();
-                    double liveArb = noMid > 0 ? 1.0 - (yesMid + noMid) : 0.0;
-
-                    if (liveArb <= PURE_ARB_THRESHOLD) {
-                        log.info("⚖️ PURE ARB stale — live YES+NO={} (spread={}) no longer viable — {}",
-                            String.format("%.3f", yesMid + noMid), String.format("%+.3f", liveArb), ticker);
-                        return;
-                    }
-
-                    double bankroll = positionService.getBankroll();
-                    double legSize  = Math.min(bankroll * 0.03, 1.50);
-
-                    int yesQty = yesMid > 0 ? (int)(legSize / yesMid) : 0;
-                    int noQty  = noMid  > 0 ? (int)(legSize / noMid)  : 0;
-
-                    if (yesQty <= 0 || noQty <= 0) return;
-                    if (riskManagementService.isPositionCapReached(yesTokenId, legSize)) return;
-
-                    log.info("⚖️ PURE ARB: live YES+NO={} spread={} — {} | YES x{} @ ${}, NO x{} @ ${}",
-                        String.format("%.3f", yesMid + noMid), String.format("%+.3f", liveArb),
-                        ticker, yesQty, String.format("%.3f", yesMid), noQty, String.format("%.3f", noMid));
-
-                    positionService.addTrade(yesTokenId, ticker + " YES", "BUY", yesQty, yesMid, "STRUCTURAL_ARB");
-                    positionService.addTrade(noTokenId,  ticker + " NO",  "BUY", noQty,  noMid,  "STRUCTURAL_ARB");
-
-                    int gapPts = (int)(liveArb * 100);
-                    messagingTemplate.convertAndSend("/topic/events",
-                        new SpreadEvent("WEATHER_ARB",
-                            String.format("PURE ARB: +%dpt locked — %s", gapPts, ticker), gapPts));
-                }, error -> log.error("Error fetching live prices for pure arb {}: {}", ticker, error.getMessage()));
-
-            // Only evaluate one candidate per cycle — async, so break after subscribing
-            subscribed = true;
-            break;
-        }
-        if (!subscribed) pureArbRunning.set(false);
+        gabagoolService.tryEnterPair(market.tokenId(), market.noTokenId(), market.question(), budget, "STRUCTURAL_ARB")
+            .doFinally(signal -> pureArbRunning.set(false))
+            .subscribe(pair -> {
+                int gapPts = (int) Math.round(pair.getPerContractProfit() * 100);
+                messagingTemplate.convertAndSend("/topic/events",
+                    new SpreadEvent("WEATHER_ARB",
+                        String.format("PURE ARB: +%dpt locked, %d shares/leg — %s", gapPts, pair.getShares(), ticker), gapPts));
+            }, error -> log.error("Error checking pure arb {}: {}", ticker, error.getMessage()));
     }
 
     @lombok.Data
