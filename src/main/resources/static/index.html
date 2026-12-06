@@ -194,6 +194,7 @@
                     <button id="tab-open"    class="tab-btn active" onclick="switchTab('open')">OPEN POSITIONS</button>
                     <button id="tab-history" class="tab-btn"        onclick="switchTab('history')">TRADE HISTORY</button>
                     <button id="tab-arb"     class="tab-btn"        onclick="switchTab('arb')">ARB PAIRS</button>
+                    <button id="tab-edge"    class="tab-btn"        onclick="switchTab('edge')">EDGE</button>
                 </div>
                 <div class="export-actions">
                     <button class="export-btn always-visible" onclick="exportAll()" title="Download full CSV">
@@ -251,6 +252,19 @@
                         <th>NO COST</th><th>LOCKED PROFIT</th><th>STRATEGY</th><th>STATUS</th>
                     </tr></thead>
                     <tbody id="arb-body"></tbody>
+                </table>
+            </div>
+            <div class="table-container" id="container-edge" style="display:none;">
+                <div class="arb-summary" id="edge-summary">
+                    <span class="arb-stat"><span class="arb-label">LIVE GATE</span><span id="edge-gate-rule">--</span></span>
+                    <span class="arb-stat"><span class="arb-label">MARKET MAKING</span><span id="edge-gate-status">--</span></span>
+                </div>
+                <table id="edge-table">
+                    <thead><tr>
+                        <th>STRATEGY</th><th>CLOSED TRADES</th><th>MEAN EDGE</th><th>EDGE t</th>
+                        <th>MEAN CLV</th><th>CLV t</th><th>PROGRESS TO GATE</th><th>LIVE</th>
+                    </tr></thead>
+                    <tbody id="edge-body"></tbody>
                 </table>
             </div>
         </div>

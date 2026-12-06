@@ -805,3 +805,8 @@ footer {
 }
 .analytics-table tr:last-child td { border-bottom: none; }
 .analytics-table tr:hover td { background: rgba(255,255,255,0.025); }
+
+/* ── Edge tab ─────────────────────────────────────────────────────────────── */
+.edge-progress { display: inline-block; width: 70px; height: 5px; background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden; vertical-align: middle; margin-right: 6px; }
+.edge-progress-bar { height: 100%; background: var(--green); opacity: 0.75; transition: width 0.4s ease; }
+.edge-progress-label { font-size: 9px; opacity: 0.6; }

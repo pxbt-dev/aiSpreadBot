@@ -178,6 +178,7 @@ function handleStats(stats) {
     renderPositions(_latestPositions);
     renderHistory(_latestTradeHistory);
     if (stats.arbPairs) renderArbPairs(stats.arbPairs);
+    renderEdgeStats(stats);
     renderAnalytics(stats);
 
     // Build badge — show once git metadata arrives
@@ -192,7 +193,7 @@ function handleStats(stats) {
 }
 
 function switchTab(tab) {
-    ['open', 'history', 'arb'].forEach(t => {
+    ['open', 'history', 'arb', 'edge'].forEach(t => {
         const c = document.getElementById('container-' + t);
         const b = document.getElementById('tab-' + t);
         if (c) c.style.display = 'none';
@@ -909,6 +910,49 @@ function renderReputation(marketPerf) {
           <td style="color:${pnlCol}">${pnl >= 0 ? '+' : ''}$${Math.abs(pnl).toFixed(4)}</td>
           <td style="opacity:0.7">${mult}</td>
           <td>${statusHtml}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ── Edge Tracker (per-strategy edge, t statistic, CLV, live gate progress) ────
+function renderEdgeStats(stats) {
+    const body = document.getElementById('edge-body');
+    if (!body) return;
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+    const gate = stats.edgeGate || {};
+    const minTrades = Number(gate.minTrades || 100);
+    const minT = Number(gate.minTStat || 2);
+    setVal('edge-gate-rule', `${minTrades} TRADES & t ≥ ${minT.toFixed(1)}`);
+    setVal('edge-gate-status', (stats.liveGate || '--').replace(/^[A-Z_]+:\s*/, '').toUpperCase());
+
+    const rows = Object.entries(stats.edgeStats || {});
+    if (rows.length === 0) {
+        body.innerHTML = '<tr><td colspan="8" style="text-align:center; opacity:0.3; padding:25px; font-size:9px; letter-spacing:1px;">NO CLOSED TRADES LOGGED YET</td></tr>';
+        return;
+    }
+    const num = v => (v == null || v === 'N/A') ? null : Number(v);
+    const signed = v => v == null ? '—' : `${v >= 0 ? '+' : '-'}$${Math.abs(v).toFixed(4)}`;
+    const col = v => v == null ? '' : (v >= 0 ? 'var(--green)' : 'var(--red)');
+    body.innerHTML = rows.map(([name, d]) => {
+        const n = Number(d.trades || 0);
+        const edge = num(d.meanEdge), edgeT = num(d.edgeT), clv = num(d.meanClv), clvT = num(d.clvT);
+        const tradePct = Math.min(100, n / minTrades * 100);
+        const tCol = edgeT == null ? '' : edgeT >= minT ? 'var(--green)' : edgeT > 0 ? 'var(--amber)' : 'var(--red)';
+        const live = d.liveAllowed
+            ? '<span style="color:var(--green);font-weight:700">UNLOCKED</span>'
+            : '<span style="opacity:0.5">LOCKED</span>';
+        return `<tr>
+          <td style="font-weight:700">${name.replace(/_/g, ' ')}</td>
+          <td>${n}</td>
+          <td style="color:${col(edge)}">${signed(edge)}</td>
+          <td style="color:${tCol};font-weight:700">${edgeT == null ? '—' : edgeT.toFixed(2)}</td>
+          <td style="color:${col(clv)}">${signed(clv)}</td>
+          <td>${clvT == null ? '—' : clvT.toFixed(2)}</td>
+          <td title="${d.gate || ''}">
+            <div class="edge-progress"><div class="edge-progress-bar" style="width:${tradePct.toFixed(0)}%"></div></div>
+            <span class="edge-progress-label">${Math.min(n, minTrades)}/${minTrades} · t ${edgeT == null ? '—' : edgeT.toFixed(2)}/${minT.toFixed(1)}</span>
+          </td>
+          <td>${live}</td>
         </tr>`;
     }).join('');
 }
