@@ -486,6 +486,8 @@ public class SimulationEngine {
         // Edge tracking: per-strategy edge / CLV t statistics and the live-trading gate
         stats.put("edgeStats", edgeTracker.summary());
         stats.put("liveGate", edgeTracker.liveGateStatus(MM_STRATEGY));
+        stats.put("edgeGate", Map.of("minTrades", edgeTracker.getMinTradesForLive(),
+                                     "minTStat", edgeTracker.getMinTStat()));
 
         // Build / git metadata — null-safe in case maven plugins haven't run yet
         if (gitProperties != null) {
