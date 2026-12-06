@@ -78,6 +78,12 @@ public class SimulationEngine {
     @Autowired
     private PerformanceTracker performanceTracker;
 
+    @Autowired
+    private EdgeTracker edgeTracker;
+
+    private static final String MM_STRATEGY = "MARKET_MAKING";
+    private long lastGateWarnMs = 0;
+
     @Autowired(required = false)
     private org.springframework.boot.info.GitProperties gitProperties;
 
@@ -175,7 +181,16 @@ public class SimulationEngine {
             return;
         }
 
-        if (liveMode && !dryRun) {
+        // Edge gate: even with dry-run off, real orders stay paper until the strategy has
+        // logged enough closed trades with a significant positive edge (see EdgeTracker).
+        boolean liveRequested = liveMode && !dryRun;
+        boolean liveAllowed = liveRequested && edgeTracker.isLiveAllowed(MM_STRATEGY);
+        if (liveRequested && !liveAllowed && System.currentTimeMillis() - lastGateWarnMs > 300_000) {
+            lastGateWarnMs = System.currentTimeMillis();
+            log.warn("🔒 EDGE GATE: dry-run is off but {} — staying on paper fills", edgeTracker.liveGateStatus(MM_STRATEGY));
+        }
+
+        if (liveAllowed) {
             log.info("LIVE ORDER EXECUTION: {} {} @ ${} qty {}", side, ticker, df3.format(fillPrice), qty);
             Map<String, Object> orderPayload = new HashMap<>();
             orderPayload.put("tokenId", tokenId);
@@ -202,7 +217,7 @@ public class SimulationEngine {
                 log.error("Failed to sign/place live order: {}", e.getMessage());
             }
         } else {
-            String prefix = dryRun ? "[TEST MODE] SIMULATED" : "PAPER";
+            String prefix = dryRun ? "[TEST MODE] SIMULATED" : (liveRequested ? "[EDGE GATE] PAPER" : "PAPER");
             log.info("{} FILL: {} {} @ ${} qty {}", prefix, side, ticker, df3.format(fillPrice), qty);
             messagingTemplate.convertAndSend("/topic/events", new SpreadEvent("TEST_FILL",
                 String.format("%s FILL: %s %s @ $%s qty %d", prefix, side, ticker, df3.format(fillPrice), qty), fillPrice));
@@ -217,6 +232,9 @@ public class SimulationEngine {
 
     @EventListener(ApplicationReadyEvent.class)
     public void runInitialBacktest() {
+        if (liveMode && !dryRun) {
+            log.warn("🔒 Dry-run is OFF. {}", edgeTracker.liveGateStatus(MM_STRATEGY));
+        }
         log.info("INITIATING HIGH-RESOLUTION BACKTEST AT STARTUP...");
         refreshTrackedMarkets();
         performBacktestProcess("STARTUP");
@@ -464,6 +482,10 @@ public class SimulationEngine {
             stratBreakdown.put(strategy, s2);
         });
         stats.put("stratBreakdown", stratBreakdown);
+
+        // Edge tracking: per-strategy edge / CLV t statistics and the live-trading gate
+        stats.put("edgeStats", edgeTracker.summary());
+        stats.put("liveGate", edgeTracker.liveGateStatus(MM_STRATEGY));
 
         // Build / git metadata — null-safe in case maven plugins haven't run yet
         if (gitProperties != null) {

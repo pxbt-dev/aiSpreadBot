@@ -23,3 +23,6 @@ logs/
 
 # Runtime-generated Weka models — rebuilt automatically on startup
 models/
+
+# Edge-tracking trade log (runtime data)
+data/

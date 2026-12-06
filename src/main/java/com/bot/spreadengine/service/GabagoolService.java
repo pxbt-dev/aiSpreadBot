@@ -57,13 +57,16 @@ public class GabagoolService {
     private final SimpMessagingTemplate messagingTemplate;
     private final PerformanceTracker performanceTracker;
     private final FeeModel feeModel;
+    private final EdgeTracker edgeTracker;
 
     public GabagoolService(PolymarketService polymarketService,
                            PositionService positionService,
                            RiskManagementService riskManagementService,
                            SimpMessagingTemplate messagingTemplate,
                            PerformanceTracker performanceTracker,
-                           FeeModel feeModel) {
+                           FeeModel feeModel,
+                           EdgeTracker edgeTracker) {
+        this.edgeTracker         = edgeTracker;
         this.polymarketService   = polymarketService;
         this.positionService     = positionService;
         this.riskManagementService = riskManagementService;
@@ -220,6 +223,8 @@ public class GabagoolService {
 
             yesMono.zipWith(noMono, (yesMid, noMid) -> {
                 if (yesMid < 0 || noMid < 0) return false;
+                edgeTracker.observeMark(pair.getYesTokenId(), yesMid);
+                edgeTracker.observeMark(pair.getNoTokenId(), noMid);
                 boolean yesWon = yesMid >= 0.95;
                 boolean noWon  = noMid  >= 0.95;
                 if (!yesWon && !noWon) return false;
@@ -245,6 +250,14 @@ public class GabagoolService {
         reservedMarkets.remove(pair.getYesTokenId());
 
         performanceTracker.record(pair.getYesTokenId(), settledProfit, pair.getStrategy(), false);
+
+        // One edge observation per pair: paid = all-in cost of one YES+NO share pair, received = $1.
+        // Closing line = sum of both legs' marks just before resolution.
+        Instant now = Instant.now();
+        double closeYes = edgeTracker.closingPrice(pair.getYesTokenId(), now);
+        double closeNo  = edgeTracker.closingPrice(pair.getNoTokenId(), now);
+        edgeTracker.recordClose(pair.getStrategy(), pair.getYesTokenId(), shares,
+            pair.getYesCost() + pair.getNoCost(), 1.0, closeYes + closeNo);
 
         log.info("✅ [{}] SETTLED {} — {} won, profit +${} (locked was +${})",
             pair.getStrategy(), pair.getPairId(), winSide,

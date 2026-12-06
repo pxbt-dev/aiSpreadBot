@@ -11,3 +11,11 @@ springdoc:
   api-docs:
     path: /v3/api-docs
   use-management-port: false
+
+# Edge tracking (see EdgeTracker). With dry-run off, real orders stay on paper until a
+# strategy has min-trades-for-live closed trades AND an edge t statistic >= min-t-stat.
+# Put log-path on a persistent volume in production, or the trade record resets on redeploy.
+edge:
+  min-trades-for-live: 100
+  min-t-stat: 2.0
+  log-path: data/edge-trades.jsonl
