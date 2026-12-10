@@ -23,7 +23,16 @@ edge:
 # BTC Up/Down fair-price quoting (BtcFairValueStrategy). Paper only: it never places real orders.
 # Quotes Polymarket's 5m/15m "Bitcoin Up or Down" markets around N(d2) from the BTC feed below.
 btc-feed:
-  sources: coinbase,binance    # tried in order each second; Coinbase is USD like Chainlink BTC/USD
+  sources: coinbase,binance,ccxt  # tried in order each second; Coinbase is USD like Chainlink BTC/USD; ccxt = median below
+  ccxt:                        # multi-exchange BTC/USD reference via ccxt (cross-check + last-resort source)
+    enabled: true
+    exchanges: kraken,bitstamp,coinbaseexchange,gemini  # ccxt ids, all quote BTC/USD and serve US IPs
+    symbol: BTC/USD
+    poll-ms: 2000
+    max-age-seconds: 10        # quotes older than this don't count toward the median
+    min-venues: 2              # fewer fresh venues = no reference
+    max-divergence-bps: 25     # pause BTC quoting / skip the window open when primary is further off than this
+    require-reference: false   # true = also pause when ccxt has no reference (fail closed)
 btc-fv:
   enabled: true
   periods: 5,15                # window lengths in minutes
