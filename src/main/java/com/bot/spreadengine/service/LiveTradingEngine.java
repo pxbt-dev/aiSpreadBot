@@ -2,6 +2,7 @@ package com.bot.spreadengine.service;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -152,16 +153,20 @@ public class LiveTradingEngine {
         return Math.sqrt(variance) / mean;
     }
 
+    @Value("${weather.kelly-fraction:0.5}") double weatherKellyFraction;
+    @Value("${weather.max-bankroll-pct:0.10}") double weatherMaxBankrollPct;
+    @Value("${weather.max-order-usd:2.0}") double weatherMaxOrderUsd;
+
     /**
      * Empirical Kelly on the all-in entry cost c = ask + taker fee:
-     * f* = (p − c) / (1 − c), then scaled by (1 − CV) and halved.
-     * Hard-capped at 10% bankroll / $2 absolute.
+     * f* = (p − c) / (1 − c), scaled by (1 − CV) when the signals disagree and by
+     * {@code weather.kelly-fraction} (never above half Kelly), then capped at
+     * {@code weather.max-bankroll-pct} of bankroll and {@code weather.max-order-usd}.
      */
-    private double computeEmpiricalKelly(double pTrue, double effectiveCost, double cv, double bankroll) {
-        double fStar = TradeMath.kellyFraction(pTrue, effectiveCost);
-        double fEmp = fStar * Math.max(0.0, 1.0 - cv); // shrink when signals disagree
-        double halfKelly = fEmp * 0.5;
-        return Math.min(bankroll * halfKelly, Math.min(bankroll * 0.10, 2.00));
+    double computeEmpiricalKelly(double pTrue, double effectiveCost, double cv, double bankroll) {
+        double multiplier = weatherKellyFraction * Math.max(0.0, 1.0 - cv); // shrink when signals disagree
+        return TradeMath.fractionalKellyUsd(pTrue, effectiveCost, multiplier, bankroll,
+            weatherMaxBankrollPct, weatherMaxOrderUsd);
     }
 
     @Scheduled(fixedRate = 5000)
@@ -266,7 +271,7 @@ public class LiveTradingEngine {
 
                     // Entry gate: positive net EV (replaces raw gap >= 0.16) + confidence + no false breakdown
                     if (netEV > 0.0 && !isSpring && finalConfidence > 0.6) {
-                        // --- 4. Empirical Kelly sizing: f* × (1 - CV) × 0.5 half-Kelly
+                        // --- 4. Empirical Kelly sizing: f* × (1 - CV) × weather.kelly-fraction, capped
                         double bankroll = positionService.getBankroll();
                         double kellySize = computeEmpiricalKelly(noaaProb, entryCost, signalCV, bankroll);
                         // Paper fill at the best ask plus taker fee, no more shares than the ask shows
@@ -275,8 +280,8 @@ public class LiveTradingEngine {
                             ? (int) Math.min(Math.floor(kellySize / tradePrice), Math.floor(book.askSize()))
                             : 0;
 
-                        log.info("📐 Empirical Kelly: f*×(1-CV={:.2f})×0.5 → size=${:.3f} qty={}",
-                            signalCV, kellySize, qty);
+                        log.info("📐 Empirical Kelly: f*×(1-CV={})×{} → size=${} qty={}",
+                            String.format("%.2f", signalCV), weatherKellyFraction, String.format("%.3f", kellySize), qty);
 
                         // Position cap: don't pile into the same token beyond 25% of bankroll
                         if (qty <= 0 || riskManagementService.isPositionCapReached(tokenId, kellySize)) {

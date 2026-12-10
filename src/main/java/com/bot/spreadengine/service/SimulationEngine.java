@@ -487,7 +487,8 @@ public class SimulationEngine {
         stats.put("edgeStats", edgeTracker.summary());
         stats.put("liveGate", edgeTracker.liveGateStatus(MM_STRATEGY));
         stats.put("edgeGate", Map.of("minTrades", edgeTracker.getMinTradesForLive(),
-                                     "minTStat", edgeTracker.getMinTStat()));
+                                     "minTStat", edgeTracker.requiredTStat(),
+                                     "strategiesTested", edgeTracker.strategiesTested()));
 
         // Build / git metadata — null-safe in case maven plugins haven't run yet
         if (gitProperties != null) {
