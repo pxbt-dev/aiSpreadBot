@@ -15,10 +15,22 @@ springdoc:
 # Edge tracking (see EdgeTracker). With dry-run off, real orders stay on paper until a
 # strategy has min-trades-for-live closed trades AND an edge t statistic >= min-t-stat.
 # Put log-path on a persistent volume in production, or the trade record resets on redeploy.
+# The required t is max(min-t-stat, Bonferroni t for family-alpha over strategies-tested), and the
+# skew-adjusted PSR z must clear it too. strategies-tested: 0 = count strategies with trades; set it
+# higher if you have tried parameter variants (each try is another test).
 edge:
   min-trades-for-live: 100
   min-t-stat: 2.0
+  family-alpha: 0.05
+  strategies-tested: 0
   log-path: data/edge-trades.jsonl
+
+# Weather arb sizing (LiveTradingEngine): fractional Kelly on ask + fee, shrunk by (1 − signal CV).
+# kelly-fraction is clamped to 0.5 (half Kelly) in code; the caps below bind on a small bankroll.
+weather:
+  kelly-fraction: 0.5
+  max-bankroll-pct: 0.10
+  max-order-usd: 2.0
 
 # BTC Up/Down fair-price quoting (BtcFairValueStrategy). Paper only: it never places real orders.
 # Quotes Polymarket's 5m/15m "Bitcoin Up or Down" markets around N(d2) from the BTC feed below.
