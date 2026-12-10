@@ -102,6 +102,9 @@ public class BtcFairValueStrategy {
     private final Map<String, Instant> lookupRetryAt = new ConcurrentHashMap<>();
     private final Set<String> lookupsInFlight = ConcurrentHashMap.newKeySet();
     private final List<Map<String, Object>> recent = new CopyOnWriteArrayList<>();
+    private final java.util.concurrent.atomic.AtomicLong divergedTicks = new java.util.concurrent.atomic.AtomicLong();
+    private volatile CcxtPriceFeed.Check lastCheck = null;
+    private volatile Instant lastDivergenceLog = Instant.EPOCH;
 
     public BtcFairValueStrategy(BtcPriceFeed feed, PolymarketService polymarket, PositionService positions,
                                 EdgeTracker edgeTracker, PerformanceTracker performance, FeeModel feeModel,
@@ -164,7 +167,14 @@ public class BtcFairValueStrategy {
         synchronized (w) {
             if (!Double.isNaN(w.strike) || w.strikeMissed) return;
             Optional<BtcPriceFeed.Sample> s = feed.priceAt(w.market.start(), 2);
-            if (s.isPresent()) {
+            CcxtPriceFeed.Check c = s.map(x -> feed.crossCheck(x, x.at())).orElse(null);
+            if (c != null && c.blocks()) {
+                // Don't anchor a whole window on a print the other venues disagree with.
+                w.strikeMissed = true;
+                log.warn("₿ [BTC-FV] {} — open print {} ({}) is {} bps off the ccxt median {}, skipping this window",
+                    w.market.slug(), String.format("%.2f", s.get().price()), s.get().source(),
+                    String.format("%.1f", c.bps()), String.format("%.2f", c.reference()));
+            } else if (s.isPresent()) {
                 w.strike = s.get().price();
                 w.strikeSource = s.get().source();
                 log.info("₿ [BTC-FV] {} K={} ({})", w.market.slug(), String.format("%.2f", w.strike), w.strikeSource);
@@ -180,6 +190,21 @@ public class BtcFairValueStrategy {
         Optional<BtcPriceFeed.Sample> spot = feed.fresh(now, feedMaxAgeSeconds)
             .filter(s -> s.source().equals(w.strikeSource));
         if (spot.isEmpty()) { synchronized (w) { w.resting = BtcQuoteMath.Quote.NONE; } return; }
+        CcxtPriceFeed.Check check = feed.crossCheck(spot.get(), now);
+        lastCheck = check;
+        if (check.blocks()) {
+            // Primary feed disagrees with the other venues (stale, glitch or depeg): pull quotes, don't take.
+            synchronized (w) { w.resting = BtcQuoteMath.Quote.NONE; }
+            divergedTicks.incrementAndGet();
+            if (lastDivergenceLog.isBefore(now.minusSeconds(60))) {
+                lastDivergenceLog = now;
+                log.warn("₿ [BTC-FV] {} spot {} is {} bps off the ccxt median {} ({} venues), pausing quotes",
+                    spot.get().source(), String.format("%.2f", spot.get().price()),
+                    Double.isNaN(check.bps()) ? "n/a" : String.format("%.1f", check.bps()),
+                    Double.isNaN(check.reference()) ? "n/a" : String.format("%.2f", check.reference()), check.venues());
+            }
+            return;
+        }
 
         double sigma = BtcPriceFeed.realizedVol(
             feed.window(now.minusSeconds(volLookbackMinutes * 60), now, w.strikeSource), volMinSamples);
@@ -370,6 +395,14 @@ public class BtcFairValueStrategy {
             out.put("btcAgeSeconds", java.time.Duration.between(s.at(), now).toSeconds());
         }, () -> out.put("btcSpot", null));
         out.put("btcFeedError", feed.getLastError());
+        Map<String, Object> cc = new LinkedHashMap<>(feed.ccxtStatus(now));
+        CcxtPriceFeed.Check lc = lastCheck;
+        if (lc != null) {
+            cc.put("lastCheck", lc.status().name());
+            cc.put("lastDivergenceBps", Double.isNaN(lc.bps()) ? null : Math.round(lc.bps() * 10) / 10.0);
+        }
+        cc.put("pausedTicks", divergedTicks.get());
+        out.put("ccxt", cc);
         out.put("feeRate", cryptoFeeRate());
         List<Map<String, Object>> ws = new ArrayList<>();
         windows.values().stream().sorted(Comparator.comparing(w -> w.market.end())).forEach(w -> {
