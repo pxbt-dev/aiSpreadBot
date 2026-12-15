@@ -131,9 +131,11 @@ public class LiveTradingEngine {
                     log.info("MM Strategy [{}]: Mid={}, Spread={}, SolarX={} | RSI={}", 
                         phase, midpoint, dynamicSpread, solarMultiplier, String.format("%.2f", ta.getOrDefault("RSI", 50.0)));
                     
-                    if (dynamicSpread >= 0.04) {
-                        messagingTemplate.convertAndSend("/topic/events", 
-                            new SpreadEvent("TEST_FILL", "SIMULATED MM FILL @ " + midpoint + " [Phase: " + phase + "]", null));
+                    // Display only: this loop places no order and books no trade (SimulationEngine does
+                    // the paper fills), so don't call it a fill, and go quiet once the kill switch trips.
+                    if (dynamicSpread >= 0.04 && !riskManagementService.isKillSwitchActive()) {
+                        messagingTemplate.convertAndSend("/topic/events",
+                            new SpreadEvent("TEST_FILL", "MM signal (no order) @ " + midpoint + " [Phase: " + phase + "]", null));
                     }
                 }
             }, error -> log.error("Error in executeMarketMaking: {}", error.getMessage()));

@@ -170,6 +170,9 @@ public class SimulationEngine {
                           // The spread is captured on the sell side once a long is established.
         }
 
+        // Kill switch: no new positions. A fill that flattens an existing one is still allowed.
+        if (isBid && (existingPos == null || existingPos.getSize() == 0) && positionService.isKillSwitchActive()) return;
+
         int qty = liveMode ? 1 : 1 + random.nextInt(5);
         String side = isBid ? "BID" : "ASK";
         double fillPrice = isBid ? mid - 0.001 : mid + 0.001;

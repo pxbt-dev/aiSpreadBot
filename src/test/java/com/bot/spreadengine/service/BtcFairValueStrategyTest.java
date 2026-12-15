@@ -40,6 +40,9 @@ class BtcFairValueStrategyTest {
         strategy.maxWindowExposurePct = 0.25;
         strategy.stopQuotingSeconds = 15;
         strategy.paperRoundUpToMin = true;
+        strategy.noTakeOpenSeconds = 45;
+        strategy.minBuyPrice = 0.03;
+        strategy.maxTotalExposurePct = 0.40;
 
         now = Instant.parse("2026-12-06T00:01:00Z");
         Instant start = Instant.parse("2026-12-06T00:00:00Z");
@@ -176,5 +179,44 @@ class BtcFairValueStrategyTest {
         // The position collapses to near zero: that is a real 60% loss
         positions.updateMarkPrice("T", 0.0005);
         assertTrue(positions.isKillSwitchActive());
+    }
+
+    @Test
+    void doesNotTakeRightAfterTheOpen() {
+        // Dec 15: three takes at the open with fair 0.500 vs a 0.60 market, all lost
+        Instant open = w.market.start().plusSeconds(5);
+        strategy.onBook(w, book(0.58, 0.62), 0.50, 0.5, open); // Down ask 0.42 looks cheap vs 0.50
+        assertTrue(w.fills.stream().noneMatch(f -> !f.maker()), "no taker fill at the open");
+        strategy.onBook(w, book(0.58, 0.62), 0.50, 0.5, w.market.start().plusSeconds(45));
+        assertEquals(1, w.fills.size(), "takes again once the open window has passed");
+    }
+
+    @Test
+    void neverBuysBelowTheMinimumPrice() {
+        // Up bid 0.995 → Down ask rounds to 0.01: fair 0.05 says cheap, but it is a lottery ticket
+        strategy.onBook(w, new OrderBookTop(0.995, 100, 0.999, 100), 0.95, 0.5, now);
+        assertTrue(w.fills.isEmpty());
+        assertFalse(w.resting.hasAsk(), "no maker bid for Down under 3c either");
+    }
+
+    @Test
+    void takesEachSideAtMostOncePerWindow() {
+        strategy.maxWindowExposurePct = 1.0;
+        strategy.maxTotalExposurePct = 1.0;
+        strategy.onBook(w, book(0.40, 0.50), 0.70, 0.5, now);
+        strategy.onBook(w, book(0.40, 0.45), 0.70, 0.5, now.plusSeconds(1));
+        assertEquals(1, w.fills.stream().filter(f -> !f.maker() && f.up()).count(), "no averaging down");
+    }
+
+    @Test
+    void totalExposureCapCoversOverlappingWindows() {
+        // Another open window already holds $5: 40% of $16.69 equity = $6.68 leaves $1.68,
+        // too little for a 5-share take at 0.60, so this window can't add to the pile.
+        BtcFairValueStrategy.Window other = new BtcFairValueStrategy.Window(new BtcUpDownMarket("btc-updown-15m-x",
+            15, w.market.start(), w.market.start().plusSeconds(900), "U15", "D15", 0.01, 5));
+        other.openCost = 5.0;
+        strategy.windowsForTest().put("btc-updown-15m-x", other);
+        strategy.onBook(w, book(0.40, 0.60), 0.70, 0.5, now);
+        assertTrue(w.fills.isEmpty());
     }
 }

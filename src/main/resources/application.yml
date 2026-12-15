@@ -54,6 +54,9 @@ btc-fv:
   kelly-fraction: 0.25         # fraction of full Kelly (capped at 0.5)
   max-order-usd: 5.0           # per order; the 25% window cap usually binds first
   max-window-exposure-pct: 0.25
+  max-total-exposure-pct: 0.40 # all open BTC windows together (5m and 15m overlap), share of equity
+  no-take-open-seconds: 45     # no taker buys this soon after the open: fair is a flat 0.50 there
+  min-buy-price: 0.03          # never buy a side priced under this (no penny lottery tickets)
   stop-quoting-seconds: 15     # pull quotes this close to the end
   vol-lookback-minutes: 30
   vol-min-samples: 120
