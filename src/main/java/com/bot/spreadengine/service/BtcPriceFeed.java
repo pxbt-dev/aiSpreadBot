@@ -1,6 +1,7 @@
 package com.bot.spreadengine.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -20,6 +21,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * Coinbase BTC-USD comes first because it is quoted in USD like the Chainlink BTC/USD stream the
  * markets settle on, and because Binance.com refuses US IPs. Each sample remembers its source so
  * the strategy never mixes a K from one venue with a spot from another.
+ *
+ * <p>{@link CcxtPriceFeed} adds a multi-exchange median: {@link #crossCheck} compares a print with it,
+ * and the {@code ccxt} source uses that median when the direct feeds are down.
  */
 @Service
 @Slf4j
@@ -33,12 +37,20 @@ public class BtcPriceFeed {
     private final List<String> sources;
     private final Deque<Sample> samples = new ArrayDeque<>();
     private final AtomicBoolean polling = new AtomicBoolean(false);
+    private final CcxtPriceFeed ccxt; // null in tests that don't need it
     private volatile String lastError = null;
 
+    public BtcPriceFeed(WebClient.Builder builder, String sources) {
+        this(builder, sources, null);
+    }
+
+    @Autowired
     public BtcPriceFeed(WebClient.Builder builder,
-                        @Value("${btc-feed.sources:coinbase,binance}") String sources) {
+                        @Value("${btc-feed.sources:coinbase,binance,ccxt}") String sources,
+                        CcxtPriceFeed ccxt) {
         this.webClient = builder.build();
         this.sources = Arrays.stream(sources.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
+        this.ccxt = ccxt;
     }
 
     @Scheduled(fixedRate = 1000)
@@ -64,6 +76,10 @@ public class BtcPriceFeed {
 
     @SuppressWarnings("unchecked")
     private Mono<Double> fetch(String source) {
+        if ("ccxt".equals(source)) {
+            if (ccxt == null) return Mono.empty();
+            return Mono.justOrEmpty(ccxt.consensus(Instant.now()).map(CcxtPriceFeed.Consensus::median));
+        }
         String url = switch (source) {
             case "coinbase" -> "https://api.exchange.coinbase.com/products/BTC-USD/ticker";
             case "binance"  -> "https://api.binance.com/api/v3/ticker/price?symbol=BTCUSDT";
@@ -100,6 +116,16 @@ public class BtcPriceFeed {
     }
 
     public String getLastError() { return lastError; }
+
+    /** Compares a print with the ccxt multi-exchange median; SKIPPED when ccxt isn't wired in. */
+    public CcxtPriceFeed.Check crossCheck(Sample s, Instant at) {
+        if (ccxt == null || s == null) return new CcxtPriceFeed.Check(CcxtPriceFeed.CheckStatus.SKIPPED, Double.NaN, Double.NaN, 0);
+        return ccxt.check(s.price(), s.source(), at);
+    }
+
+    public Map<String, Object> ccxtStatus(Instant now) {
+        return ccxt == null ? Map.of("enabled", false) : ccxt.status(now);
+    }
 
     /** Samples from {@code source} in [from, to], oldest first. */
     public List<Sample> window(Instant from, Instant to, String source) {
