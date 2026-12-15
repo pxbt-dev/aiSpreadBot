@@ -66,9 +66,10 @@ public class RiskManagementService {
         if (isKillSwitchActive()) {
             messagingTemplate.convertAndSend("/topic/events",
                 new SpreadEvent("KILL_SWITCH",
-                    String.format("KILL SWITCH ACTIVE — bankroll $%.2f (started $%.2f)",
-                        positionService.getBankroll(), PositionService.INITIAL_BANKROLL), 0));
-            log.error("☠️ KILL SWITCH ACTIVE: bankroll ${} below threshold", positionService.getBankroll());
+                    String.format("KILL SWITCH ACTIVE — equity $%.2f (started $%.2f)",
+                        positionService.getEquity(), PositionService.INITIAL_BANKROLL), 0));
+            log.error("☠️ KILL SWITCH ACTIVE: equity ${} (cash ${}) below threshold",
+                String.format("%.2f", positionService.getEquity()), String.format("%.2f", positionService.getBankroll()));
         }
 
         java.time.Instant now = java.time.Instant.now();

@@ -9,6 +9,10 @@ import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+import reactor.core.publisher.Mono;
+import java.util.Map;
 
 class BtcFairValueStrategyTest {
 
@@ -17,6 +21,7 @@ class BtcFairValueStrategyTest {
     private PositionService positions;
     private EdgeTracker edge;
     private BtcFairValueStrategy strategy;
+    private PolymarketService polymarket;
     private BtcFairValueStrategy.Window w;
     private Instant now;
 
@@ -26,7 +31,7 @@ class BtcFairValueStrategyTest {
         edge = new EdgeTracker(100, 2.0, "");
         positions.setEdgeTracker(edge);
         strategy = new BtcFairValueStrategy(
-            new BtcPriceFeed(WebClient.builder(), ""), mock(PolymarketService.class), positions, edge,
+            new BtcPriceFeed(WebClient.builder(), ""), polymarket = mock(PolymarketService.class), positions, edge,
             new PerformanceTracker(), new FeeModel(), mock(SimpMessagingTemplate.class));
         strategy.halfSpread = 0.02;
         strategy.takeBuffer = 0.01;
@@ -141,5 +146,35 @@ class BtcFairValueStrategyTest {
         strategy.onBook(w, book(0.40, 0.52), 0.55, 0.5, now.plusSeconds(1));
         assertEquals(1, w.fills.size());
         assertFalse(w.resting.hasBid());
+    }
+
+    @Test
+    void settlesFromClosedGammaMarketAfterTheWindowEnds() {
+        strategy.onBook(w, book(0.40, 0.60), 0.70, 0.5, now); // take Up
+        assertEquals(1, w.fills.size());
+        // Gamma answers [] for a closed market unless closed=true is asked for
+        when(polymarket.fetchMarketBySlug("btc-updown-5m-x", true)).thenReturn(Mono.just(Map.of(
+            "closed", true, "outcomes", "[\"Up\", \"Down\"]", "outcomePrices", "[\"1\", \"0\"]")));
+        when(polymarket.fetchMarketBySlug("btc-updown-5m-x")).thenReturn(Mono.empty());
+
+        strategy.settleIfDue(w, w.market.end().plusSeconds(30));
+
+        assertTrue(w.settled);
+        assertTrue(positions.getPositions().isEmpty(), "position redeemed");
+        assertEquals(1, edge.edgeStats(BtcFairValueStrategy.TAKER_TAG).n());
+    }
+
+    @Test
+    void killSwitchCountsOpenPositionsAtTheirMark() {
+        // Spend 60% of cash on a position that is still worth what we paid: no real loss
+        int qty = (int) Math.floor(PositionService.INITIAL_BANKROLL * 0.6 / 0.5);
+        positions.addTrade("T", "t", "BUY", qty, 0.5, BtcFairValueStrategy.POSITION_TAG);
+        assertTrue(positions.getBankroll() < PositionService.INITIAL_BANKROLL * 0.6);
+        assertEquals(PositionService.INITIAL_BANKROLL, positions.getEquity(), 1e-9);
+        assertFalse(positions.isKillSwitchActive());
+
+        // The position collapses to near zero: that is a real 60% loss
+        positions.updateMarkPrice("T", 0.0005);
+        assertTrue(positions.isKillSwitchActive());
     }
 }
