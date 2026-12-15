@@ -60,13 +60,17 @@ public class BtcFairValueStrategy {
         BtcQuoteMath.Quote resting = BtcQuoteMath.Quote.NONE;
         int bidQty, askQty;
         final List<Fill> fills = new ArrayList<>();
+        /** Running total of {@link #cost()}, readable without this window's lock (cross-window cap). */
+        volatile double openCost;
+        /** At most one taker fill per side per window: no averaging down into a losing side. */
+        boolean tookUp, tookDown;
         double lastUpMark = Double.NaN;
         double lastFair = Double.NaN;
         double lastSigma = Double.NaN;
         OrderBookTop lastBook = OrderBookTop.EMPTY;
         volatile boolean busy;
         volatile boolean settling;
-        boolean settled;
+        volatile boolean settled;
         Instant nextSettleCheck = Instant.EPOCH;
 
         Window(BtcUpDownMarket market) { this.market = market; }
@@ -97,6 +101,9 @@ public class BtcFairValueStrategy {
     @Value("${btc-fv.vol-cap:3.0}") double volCap;
     @Value("${btc-fv.feed-max-age-seconds:3}") long feedMaxAgeSeconds;
     @Value("${btc-fv.paper-round-up-to-min:true}") boolean paperRoundUpToMin;
+    @Value("${btc-fv.no-take-open-seconds:45}") long noTakeOpenSeconds;
+    @Value("${btc-fv.min-buy-price:0.03}") double minBuyPrice;
+    @Value("${btc-fv.max-total-exposure-pct:0.40}") double maxTotalExposurePct;
 
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
     private final Map<String, Instant> lookupRetryAt = new ConcurrentHashMap<>();
@@ -264,26 +271,33 @@ public class BtcFairValueStrategy {
 
             double rate = cryptoFeeRate();
             double bankroll = positions.getBankroll();
-            double room = Math.max(0, bankroll * maxWindowExposurePct - w.cost());
+            double room = Math.max(0, Math.min(bankroll * maxWindowExposurePct - w.cost(), totalRoom(w)));
             double maxUsd = Math.min(maxOrderUsd, Math.min(room, bankroll));
 
-            // 2. Take when the offer is cheap enough to beat the taker fee plus buffer.
+            // 2. Take when the offer is cheap enough to beat the taker fee plus buffer. Not in the
+            //    first seconds of a window: at the open our fair is a flat 0.50 off one feed print,
+            //    while the market already knows the Chainlink strike and the first moves.
             boolean took = false;
-            if (BtcQuoteMath.shouldTake(fair, book.bestAsk(), rate, takeBuffer)) {
+            boolean takesOpen = !now.isBefore(m.start().plusSeconds(noTakeOpenSeconds));
+            if (takesOpen && !w.tookUp && book.bestAsk() >= minBuyPrice
+                    && BtcQuoteMath.shouldTake(fair, book.bestAsk(), rate, takeBuffer)) {
                 took |= take(w, true, fair, book.bestAsk(), book.askSize(), rate, bankroll, maxUsd, now);
             }
             double downAsk = book.hasBid() ? BtcQuoteMath.round(1.0 - book.bestBid()) : 0;
-            if (BtcQuoteMath.shouldTake(1.0 - fair, downAsk, rate, takeBuffer)) {
-                double left = Math.max(0, Math.min(maxUsd, bankroll * maxWindowExposurePct - w.cost()));
+            if (takesOpen && !w.tookDown && downAsk >= minBuyPrice
+                    && BtcQuoteMath.shouldTake(1.0 - fair, downAsk, rate, takeBuffer)) {
+                double left = Math.max(0, Math.min(maxUsd,
+                    Math.min(bankroll * maxWindowExposurePct - w.cost(), totalRoom(w))));
                 took |= take(w, false, 1.0 - fair, downAsk, book.bidSize(), rate, bankroll, left, now);
             }
             if (took) return; // book has moved under us; quote again next cycle
 
             // 3. Rest post-only maker quotes around fair.
             BtcQuoteMath.Quote nq = BtcQuoteMath.makerQuote(fair, halfSpread, m.tick(), book);
-            int bidQty = nq.hasBid() ? BtcQuoteMath.sizeShares(fair, nq.bid(), kellyFraction, bankroll, maxUsd,
+            // No buying penny lottery tickets, as maker either.
+            int bidQty = nq.hasBid() && nq.bid() >= minBuyPrice ? BtcQuoteMath.sizeShares(fair, nq.bid(), kellyFraction, bankroll, maxUsd,
                 m.minShares(), paperRoundUpToMin) : 0;
-            int askQty = nq.hasAsk() ? BtcQuoteMath.sizeShares(1.0 - fair, nq.downBid(), kellyFraction, bankroll,
+            int askQty = nq.hasAsk() && nq.downBid() >= minBuyPrice ? BtcQuoteMath.sizeShares(1.0 - fair, nq.downBid(), kellyFraction, bankroll,
                 maxUsd, m.minShares(), paperRoundUpToMin) : 0;
             w.resting = new BtcQuoteMath.Quote(bidQty > 0 ? nq.bid() : 0, askQty > 0 ? nq.ask() : 0);
             w.bidQty = bidQty;
@@ -298,12 +312,27 @@ public class BtcFairValueStrategy {
             w.market.minShares(), paperRoundUpToMin), (int) Math.floor(askSize));
         if (qty <= 0) return false;
         recordFill(w, new Fill(up, qty, ask, FeeModel.takerFee(qty, ask, rate), false, now));
+        if (up) w.tookUp = true; else w.tookDown = true;
         return true;
+    }
+
+    /**
+     * USD left under the cap on all open BTC windows together. 5m and 15m windows overlap, so the
+     * per-window cap alone let several windows' losses land at once. Based on equity, not cash,
+     * because cash already drops by the cost of every open position.
+     */
+    Map<String, Window> windowsForTest() { return windows; }
+
+    double totalRoom(Window w) {
+        double open = w.openCost;
+        for (Window o : windows.values()) if (o != w && !o.settled) open += o.openCost;
+        return positions.getEquity() * maxTotalExposurePct - open;
     }
 
     private void recordFill(Window w, Fill f) {
         BtcUpDownMarket m = w.market;
         w.fills.add(f);
+        w.openCost += f.qty() * f.paidPerShare();
         String token = f.up() ? m.upTokenId() : m.downTokenId();
         positions.addTrade(token, ticker(m, f.up()), "BUY", f.qty(), f.paidPerShare(), POSITION_TAG);
         String msg = String.format("BTC %dm %s %s x%d @ %.2f%s (fair %.3f)", m.periodMinutes(),

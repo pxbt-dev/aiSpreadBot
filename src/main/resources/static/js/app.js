@@ -343,7 +343,12 @@ function handleEvent(event) {
         if (phase) document.getElementById('market-phase').innerText = phase;
     }
     if (event.type === 'KILL_SWITCH') {
-        document.getElementById('node-kill')?.classList.add('kill-active');
+        const kill = document.getElementById('node-kill');
+        if (kill) {
+            kill.classList.add('kill-active');
+            kill.querySelector('.node-val').innerText = 'TRIPPED';
+            kill.querySelector('.node-sub').innerText = 'HALTED';
+        }
     }
     if (event.type === 'STOP_LOSS' || event.type === 'TAKE_PROFIT') {
         triggerNodePulse('node-profit');
