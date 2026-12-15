@@ -922,12 +922,13 @@ function renderEdgeStats(stats) {
     const gate = stats.edgeGate || {};
     const minTrades = Number(gate.minTrades || 100);
     const minT = Number(gate.minTStat || 2);
-    setVal('edge-gate-rule', `${minTrades} TRADES & t ≥ ${minT.toFixed(1)}`);
+    const k = Number(gate.strategiesTested || 1);
+    setVal('edge-gate-rule', `${minTrades} TRADES & t ≥ ${minT.toFixed(2)} (${k} TESTED)`);
     setVal('edge-gate-status', (stats.liveGate || '--').replace(/^[A-Z_]+:\s*/, '').toUpperCase());
 
     const rows = Object.entries(stats.edgeStats || {});
     if (rows.length === 0) {
-        body.innerHTML = '<tr><td colspan="8" style="text-align:center; opacity:0.3; padding:25px; font-size:9px; letter-spacing:1px;">NO CLOSED TRADES LOGGED YET</td></tr>';
+        body.innerHTML = '<tr><td colspan="9" style="text-align:center; opacity:0.3; padding:25px; font-size:9px; letter-spacing:1px;">NO CLOSED TRADES LOGGED YET</td></tr>';
         return;
     }
     const num = v => (v == null || v === 'N/A') ? null : Number(v);
@@ -948,9 +949,10 @@ function renderEdgeStats(stats) {
           <td style="color:${tCol};font-weight:700">${edgeT == null ? '—' : edgeT.toFixed(2)}</td>
           <td style="color:${col(clv)}">${signed(clv)}</td>
           <td>${clvT == null ? '—' : clvT.toFixed(2)}</td>
+          <td title="Probabilistic Sharpe: chance the true edge is above zero, corrected for skew and fat tails">${num(d.psr) == null ? '—' : (num(d.psr) * 100).toFixed(1) + '%'}</td>
           <td title="${d.gate || ''}">
             <div class="edge-progress"><div class="edge-progress-bar" style="width:${tradePct.toFixed(0)}%"></div></div>
-            <span class="edge-progress-label">${Math.min(n, minTrades)}/${minTrades} · t ${edgeT == null ? '—' : edgeT.toFixed(2)}/${minT.toFixed(1)}</span>
+            <span class="edge-progress-label">${Math.min(n, minTrades)}/${minTrades} · t ${edgeT == null ? '—' : edgeT.toFixed(2)}/${minT.toFixed(2)}</span>
           </td>
           <td>${live}</td>
         </tr>`;

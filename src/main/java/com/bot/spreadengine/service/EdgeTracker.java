@@ -3,6 +3,7 @@ package com.bot.spreadengine.service;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -31,8 +32,11 @@ import java.util.concurrent.CopyOnWriteArrayList;
  * is an early sign of edge; a t statistic of 2+ on edge over enough trades is the real test.
  *
  * <p><b>Live gate:</b> {@link #isLiveAllowed} returns false until a strategy has at least
- * {@code edge.min-trades-for-live} closed trades with an edge t statistic of at least
- * {@code edge.min-t-stat}. Trades are appended to {@code edge.log-path} (JSON lines) and reloaded on
+ * {@code edge.min-trades-for-live} closed trades and its edge clears the required t, which is
+ * the larger of {@code edge.min-t-stat} and the Bonferroni threshold Φ⁻¹(1 − α/k) for k strategies
+ * tested ({@code edge.family-alpha}, {@code edge.strategies-tested}; k defaults to the number of
+ * strategies with logged trades). Both the plain t and the skew/kurtosis-corrected PSR z score
+ * (see {@link SignificanceMath}) must clear it, so a few lucky favourite wins can't unlock it. Trades are appended to {@code edge.log-path} (JSON lines) and reloaded on
  * startup, so the record survives restarts as long as that path is on persistent storage.
  */
 @Service
@@ -54,18 +58,30 @@ public class EdgeTracker {
 
     private final int minTradesForLive;
     private final double minTStat;
+    private final double familyAlpha;
+    private final int strategiesTested;
     private final String logPath;
     private final ObjectMapper mapper = new ObjectMapper();
 
     private final List<EdgeTrade> trades = new CopyOnWriteArrayList<>();
     private final Map<String, Deque<Mark>> marks = new ConcurrentHashMap<>();
 
+    @Autowired
     public EdgeTracker(@Value("${edge.min-trades-for-live:100}") int minTradesForLive,
                        @Value("${edge.min-t-stat:2.0}") double minTStat,
-                       @Value("${edge.log-path:data/edge-trades.jsonl}") String logPath) {
+                       @Value("${edge.log-path:data/edge-trades.jsonl}") String logPath,
+                       @Value("${edge.family-alpha:0.05}") double familyAlpha,
+                       @Value("${edge.strategies-tested:0}") int strategiesTested) {
         this.minTradesForLive = minTradesForLive;
         this.minTStat = minTStat;
         this.logPath = logPath;
+        this.familyAlpha = familyAlpha;
+        this.strategiesTested = strategiesTested;
+    }
+
+    /** Without a multiple-testing adjustment (family alpha 0): the gate is just {@code minTStat}. */
+    public EdgeTracker(int minTradesForLive, double minTStat, String logPath) {
+        this(minTradesForLive, minTStat, logPath, 0.0, 0);
     }
 
     @PostConstruct
@@ -170,27 +186,52 @@ public class EdgeTracker {
 
     // ─── Live gate ──────────────────────────────────────────────────────────
 
+    /** Number of strategies the gate corrects for: the configured count, else those with trades. */
+    public int strategiesTested() {
+        return strategiesTested > 0 ? strategiesTested : Math.max(1, strategies().size());
+    }
+
+    /** t the edge must reach: max(min-t-stat, Bonferroni t for the strategies tested). */
+    public double requiredTStat() {
+        double bonf = SignificanceMath.bonferroniT(familyAlpha, strategiesTested());
+        return Double.isNaN(bonf) ? minTStat : Math.max(minTStat, bonf);
+    }
+
+    public SignificanceMath.Moments edgeMoments(String strategy) {
+        return SignificanceMath.moments(trades.stream().filter(t -> t.strategy().equals(strategy))
+            .map(EdgeTrade::edge).toList());
+    }
+
     /** True once {@code strategy} has enough closed trades and a significant positive edge. */
     public boolean isLiveAllowed(String strategy) {
         EdgeStats s = edgeStats(strategy);
-        return s.n() >= minTradesForLive && !Double.isNaN(s.tStat()) && s.tStat() >= minTStat;
+        if (s.n() < minTradesForLive || Double.isNaN(s.tStat())) return false;
+        double req = requiredTStat();
+        double psrZ = SignificanceMath.psrZ(edgeMoments(strategy), 0.0);
+        return s.tStat() >= req && !Double.isNaN(psrZ) && psrZ >= req;
     }
 
     /** Human-readable reason for the gate's current state. */
     public String liveGateStatus(String strategy) {
         EdgeStats s = edgeStats(strategy);
+        double req = requiredTStat();
         if (s.n() < minTradesForLive) {
             return String.format("%s: %d/%d trades logged — live trading locked", strategy, s.n(), minTradesForLive);
         }
-        if (Double.isNaN(s.tStat()) || s.tStat() < minTStat) {
-            return String.format("%s: edge t=%s < %.2f over %d trades — live trading locked", strategy,
-                Double.isNaN(s.tStat()) ? "n/a" : String.format("%.2f", s.tStat()), minTStat, s.n());
+        double psrZ = SignificanceMath.psrZ(edgeMoments(strategy), 0.0);
+        String tTxt = Double.isNaN(s.tStat()) ? "n/a" : String.format("%.2f", s.tStat());
+        String zTxt = Double.isNaN(psrZ) ? "n/a" : String.format("%.2f", psrZ);
+        if (!isLiveAllowed(strategy)) {
+            return String.format("%s: edge t=%s, skew-adjusted z=%s < %.2f over %d trades — live trading locked",
+                strategy, tTxt, zTxt, req, s.n());
         }
-        return String.format("%s: edge t=%.2f over %d trades — live trading allowed", strategy, s.tStat(), s.n());
+        return String.format("%s: edge t=%s, skew-adjusted z=%s ≥ %.2f over %d trades — live trading allowed",
+            strategy, tTxt, zTxt, req, s.n());
     }
 
     public int getMinTradesForLive() { return minTradesForLive; }
     public double getMinTStat() { return minTStat; }
+    public double getFamilyAlpha() { return familyAlpha; }
 
     /** Per-strategy summary for the dashboard. */
     public Map<String, Object> summary() {
@@ -204,6 +245,8 @@ public class EdgeTracker {
             m.put("edgeT", Double.isNaN(e.tStat()) ? "N/A" : String.format("%.2f", e.tStat()));
             m.put("meanClv", c.n() == 0 ? "N/A" : String.format("%.4f", c.mean()));
             m.put("clvT", Double.isNaN(c.tStat()) ? "N/A" : String.format("%.2f", c.tStat()));
+            double psr = SignificanceMath.probabilisticSharpe(edgeMoments(strategy), 0.0);
+            m.put("psr", Double.isNaN(psr) ? "N/A" : String.format("%.3f", psr));
             m.put("liveAllowed", isLiveAllowed(strategy));
             m.put("gate", liveGateStatus(strategy));
             out.put(strategy, m);

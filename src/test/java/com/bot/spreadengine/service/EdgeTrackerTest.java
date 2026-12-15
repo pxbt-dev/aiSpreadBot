@@ -69,6 +69,19 @@ class EdgeTrackerTest {
     }
 
     @Test
+    void gateRequiresHigherTWhenManyStrategiesAreTested() {
+        // min t 2.0, but 5 strategies at family alpha 0.05 → Bonferroni t 2.33
+        EdgeTracker t = new EdgeTracker(10, 2.0, "", 0.05, 5);
+        assertEquals(2.3263, t.requiredTStat(), 1e-3);
+        // edges alternate +0.03 / −0.01: mean 0.01, sd ≈ 0.0205, t ≈ 2.18 over 20 trades
+        for (int i = 0; i < 20; i++) t.recordClose("MM", "tok", 1, 0.50, i % 2 == 0 ? 0.53 : 0.49, Double.NaN);
+        double tStat = t.edgeStats("MM").tStat();
+        assertTrue(tStat > 2.0 && tStat < 2.33, "t=" + tStat);
+        assertFalse(t.isLiveAllowed("MM"), "passes plain t ≥ 2 but not the multiple-testing bar");
+        assertTrue(new EdgeTracker(10, 2.0, "", 0.05, 1).requiredTStat() == 2.0, "1 test: min-t-stat binds");
+    }
+
+    @Test
     void gateStaysLockedWhenEdgeIsNoise() {
         EdgeTracker t = tracker(10, 2.0);
         for (int i = 0; i < 20; i++) t.recordClose("MM", "tok", 1, 0.50, i % 2 == 0 ? 0.60 : 0.41, Double.NaN);

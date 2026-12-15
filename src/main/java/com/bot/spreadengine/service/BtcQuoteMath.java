@@ -78,9 +78,8 @@ public final class BtcQuoteMath {
     public static int sizeShares(double pWin, double cost, double kellyFraction, double bankroll,
                                  double maxUsd, int minShares, boolean roundUpToMin) {
         if (cost <= 0 || cost >= 1 || bankroll <= 0 || maxUsd <= 0) return 0;
-        double f = TradeMath.kellyFraction(pWin, cost) * Math.min(Math.max(kellyFraction, 0.0), 0.5);
-        if (f <= 0) return 0;
-        double usd = Math.min(f * bankroll, maxUsd);
+        double usd = TradeMath.fractionalKellyUsd(pWin, cost, kellyFraction, bankroll, 1.0, maxUsd);
+        if (usd <= 0) return 0;
         int shares = (int) Math.floor(usd / cost + EPS);
         if (shares >= minShares) return shares;
         if (roundUpToMin && minShares * cost <= maxUsd + EPS) return minShares;

@@ -32,4 +32,15 @@ class TradeMathTest {
         assertEquals(0.0, TradeMath.kellyFraction(0.4, 0.5), EPS);
         assertEquals(0.0, TradeMath.kellyFraction(0.6, 1.0), EPS);
     }
+
+    @Test
+    void fractionalKellyIsClampedToHalfAndCapped() {
+        // p=0.60, c=0.50 → f* = 0.2
+        assertEquals(5.0, TradeMath.fractionalKellyUsd(0.6, 0.5, 0.25, 100, 1.0, 1e9), EPS);
+        assertEquals(10.0, TradeMath.fractionalKellyUsd(0.6, 0.5, 1.0, 100, 1.0, 1e9), EPS, "full Kelly clamps to half");
+        assertEquals(8.0, TradeMath.fractionalKellyUsd(0.6, 0.5, 0.5, 100, 0.08, 1e9), EPS, "bankroll cap");
+        assertEquals(2.0, TradeMath.fractionalKellyUsd(0.6, 0.5, 0.5, 100, 1.0, 2.0), EPS, "dollar cap");
+        assertEquals(0.0, TradeMath.fractionalKellyUsd(0.4, 0.5, 0.5, 100, 1.0, 2.0), EPS, "no edge, no bet");
+        assertEquals(0.0, TradeMath.fractionalKellyUsd(0.6, 0.5, -1, 100, 1.0, 2.0), EPS);
+    }
 }
