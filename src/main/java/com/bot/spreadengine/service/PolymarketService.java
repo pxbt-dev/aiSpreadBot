@@ -33,7 +33,7 @@ public class PolymarketService {
 
     public PolymarketService(WebClient.Builder webClientBuilder) {
         ExchangeStrategies strategies = ExchangeStrategies.builder()
-                .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(2 * 1024 * 1024))
+                .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(16 * 1024 * 1024))
                 .build();
         this.webClient = webClientBuilder.exchangeStrategies(strategies).build();
     }
@@ -98,7 +98,7 @@ public class PolymarketService {
         // /markets/keyset ignores tag_slug (it returned the same election markets as the main
         // fetch), so weather markets were never fetched. /events honours it; flatten its markets.
         return webClient.get()
-                .uri(GAMMA_BASE_URL + "/events?tag_slug=weather&active=true&closed=false&limit=100")
+                .uri(GAMMA_BASE_URL + "/events?tag_slug=weather&active=true&closed=false&limit=50")
                 .retrieve()
                 .bodyToMono(List.class)
                 .map(events -> {
@@ -117,7 +117,10 @@ public class PolymarketService {
                     return out;
                 })
                 .onErrorResume(e -> {
-                    log.warn("Weather-category fetch unavailable: {}", e.getMessage());
+                    Throwable root = e;
+                    while (root.getCause() != null && root.getCause() != root) root = root.getCause();
+                    log.warn("Weather-category fetch unavailable: {} ({}: {})", e.getMessage(),
+                        root.getClass().getSimpleName(), root.getMessage());
                     return Mono.just(Collections.emptyList());
                 });
     }
