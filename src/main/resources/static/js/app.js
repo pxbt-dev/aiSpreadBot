@@ -147,6 +147,10 @@ function handleStats(stats) {
     const lossesHdr = document.getElementById('val-gross-losses-hdr');
     if (lossesHdr) lossesHdr.innerText = '-$' + Math.abs(Number(stats.grossLosses || 0)).toFixed(2);
 
+    // Hero header: simulated MM fills, kept apart from real P&L
+    const mmSimHdr = document.getElementById('val-mm-sim-hdr');
+    if (mmSimHdr) mmSimHdr.innerText = formatPnL(Number(stats.mmSimProfit || 0) + Number(stats.mmSimUnrealized || 0));
+
     // Hero header + graph node: BANKROLL
     const bankrollFormatted = '$' + Number(stats.bankroll).toFixed(2);
     const bankrollHdr = document.getElementById('val-bankroll');
@@ -790,12 +794,14 @@ function renderPnlCurve(history) {
     const sorted = [...history].reverse(); // history is newest-first
     let cum = 0;
     const points = [{t: 0, v: 0}];
-    sorted.forEach((t, i) => {
-        cum += Number(t.realizedPnL || 0);
-        points.push({t: i + 1, v: cum});
-    });
+    // Real strategies only: simulated MM fills can't lose, so they'd draw a fake winning streak.
+    sorted.filter(t => (t.strategy || 'MARKET_MAKING') !== 'MARKET_MAKING' && Number(t.realizedPnL || 0) !== 0)
+        .forEach((t, i) => {
+            cum += Number(t.realizedPnL || 0);
+            points.push({t: i + 1, v: cum});
+        });
     if (points.length < 2) {
-        svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" fill="rgba(255,255,255,0.2)" font-size="11" font-family="monospace">NO CLOSED TRADES YET</text>';
+        svg.innerHTML = '<text x="50%" y="50%" text-anchor="middle" fill="rgba(255,255,255,0.2)" font-size="11" font-family="monospace">NO REAL CLOSED TRADES YET (MM SIM EXCLUDED)</text>';
         return;
     }
 
@@ -857,7 +863,7 @@ function renderStratBreakdown(breakdown) {
     if (!el) return;
 
     const LABELS = {
-        MARKET_MAKING:  {label: 'MARKET MAKING', color: 'var(--green)'},
+        MARKET_MAKING:  {label: 'MM (SIMULATED)', color: 'var(--text-dim)'},
         BTC_FAIR_VALUE: {label: 'BTC UP/DOWN',   color: 'var(--amber)'},
         WEATHER_ARB:    {label: 'WEATHER ARB',   color: 'var(--accent)'},
         STRUCTURAL_ARB: {label: 'STRUCTURAL',     color: 'var(--purple)'},

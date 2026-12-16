@@ -425,9 +425,18 @@ public class SimulationEngine {
         stats.put("profit", df2.format(positionService.getTotalProfit()));
         stats.put("grossWins", df2.format(positionService.getGrossWins()));
         stats.put("grossLosses", df2.format(positionService.getGrossLosses()));
+        // Real strategies only: simulated MM fills are reported apart as mmSimProfit / mmSimUnrealized.
         double unrealizedPnL = positionService.getPositions().stream()
+            .filter(p -> !PositionService.isSimulated(p.getStrategy()))
             .mapToDouble(PositionService.Position::getPnl)
             .sum();
+        double mmSimUnrealized = positionService.getPositions().stream()
+            .filter(p -> PositionService.isSimulated(p.getStrategy()))
+            .mapToDouble(PositionService.Position::getPnl)
+            .sum();
+        stats.put("mmSimProfit", df2.format(positionService.getSimulatedProfit()));
+        stats.put("mmSimUnrealized", df2.format(mmSimUnrealized));
+        stats.put("equity", df2.format(positionService.getEquity()));
         stats.put("sessionPnL", df2.format(positionService.getTotalProfit() + unrealizedPnL));
         stats.put("bankroll", df2.format(positionService.getBankroll()));
         stats.put("totalVolume", df2.format(positionService.getTotalVolume()));

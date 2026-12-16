@@ -59,6 +59,7 @@ public class DiagnosticsController {
             status.put("bankroll", positionService.getBankroll());
             status.put("equity", positionService.getEquity());
             status.put("totalProfit", positionService.getTotalProfit());
+            status.put("mmSimProfit", positionService.getSimulatedProfit());
             status.put("totalTrades", positionService.getTotalTrades());
             status.put("killSwitchActive", positionService.isKillSwitchActive());
             status.put("aiConfidence", liveTradingEngine.getCurrentConfidence());
