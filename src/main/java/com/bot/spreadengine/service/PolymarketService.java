@@ -109,6 +109,48 @@ public class PolymarketService {
                 });
     }
 
+    /** One page of open Gamma events, each with its markets inline. */
+    public record EventsPage(List<Map<String, Object>> events, String nextCursor) {}
+
+    /**
+     * Fetches one page of open events from Gamma's keyset endpoint, markets included.
+     * Pass the previous page's {@code nextCursor} (or null for the first page).
+     */
+    @SuppressWarnings("unchecked")
+    public Mono<EventsPage> fetchOpenEventsPage(String afterCursor, int limit) {
+        String url = GAMMA_BASE_URL + "/events/keyset?closed=false&limit=" + limit
+                + (afterCursor == null || afterCursor.isBlank() ? "" : "&after_cursor=" + java.net.URLEncoder.encode(afterCursor, java.nio.charset.StandardCharsets.UTF_8));
+        return webClient.get()
+                .uri(java.net.URI.create(url))
+                .retrieve()
+                .bodyToMono(Map.class)
+                .map(map -> {
+                    Object events = map.get("events");
+                    Object next = map.get("next_cursor");
+                    return new EventsPage(
+                            events instanceof List ? (List<Map<String, Object>>) events : Collections.<Map<String, Object>>emptyList(),
+                            next == null ? null : next.toString());
+                })
+                .onErrorResume(e -> {
+                    log.warn("Error fetching Gamma events page: {}", e.getMessage());
+                    return Mono.just(new EventsPage(Collections.emptyList(), null));
+                });
+    }
+
+    /** Fetches one Gamma event by id, markets included (open or closed). Empty if unavailable. */
+    @SuppressWarnings("unchecked")
+    public Mono<Map<String, Object>> fetchEventById(String eventId) {
+        return webClient.get()
+                .uri(GAMMA_BASE_URL + "/events/" + eventId)
+                .retrieve()
+                .bodyToMono(Map.class)
+                .map(map -> (Map<String, Object>) map)
+                .onErrorResume(e -> {
+                    log.debug("Gamma event lookup failed for {}: {}", eventId, e.getMessage());
+                    return Mono.empty();
+                });
+    }
+
     /**
      * Fetches one Gamma market by slug (e.g. {@code btc-updown-5m-1765000800}).
      * Empty when the market doesn't exist (yet) or Gamma can't be reached.

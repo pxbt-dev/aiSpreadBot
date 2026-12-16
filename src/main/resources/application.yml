@@ -72,3 +72,16 @@ btc-fv:
   vol-floor: 0.15
   vol-cap: 3.0
   paper-round-up-to-min: true  # paper: round a positive-Kelly order up to the 5-share minimum
+
+# Neg Risk basket arb (NegRiskArbService). Paper only: never places real orders.
+# Buys one side of EVERY outcome of a complete multi-outcome event when the asks plus taker fees
+# add up to less than the payout ($1 for all YES, N-1 for all NO). Augmented events (outcomes can
+# be added later / "Other") are skipped because the listed outcomes aren't a complete set.
+neg-risk-arb:
+  enabled: true
+  scan-ms: 120000            # full scan of open Gamma events every 2 min
+  max-pages: 20              # x50 events per page
+  max-candidates: 20         # events near a lock at Gamma prices whose live books get checked
+  min-profit-per-unit: 0.01  # min locked $ per basket unit after fees
+  max-basket-usd: 5.0
+  max-bankroll-pct: 0.30
