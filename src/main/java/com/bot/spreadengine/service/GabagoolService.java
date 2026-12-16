@@ -48,7 +48,7 @@ public class GabagoolService {
     private static final int SCAN_CONCURRENCY = 4;
 
     /** Strategies whose positions are hedged pairs held to resolution. */
-    public static final Set<String> PAIR_STRATEGIES = Set.of("GABAGOOL", "STRUCTURAL_ARB");
+    public static final Set<String> PAIR_STRATEGIES = Set.of("GABAGOOL", "STRUCTURAL_ARB", NegRiskArbService.STRATEGY);
 
     // ─── Dependencies ──────────────────────────────────────────────────────────
     private final PolymarketService polymarketService;
