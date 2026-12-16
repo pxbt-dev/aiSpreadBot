@@ -219,4 +219,25 @@ class BtcFairValueStrategyTest {
         strategy.onBook(w, book(0.40, 0.60), 0.70, 0.5, now);
         assertTrue(w.fills.isEmpty());
     }
+
+    @Test
+    void skipsOrdersWhenTheFiveShareMinimumExceedsTheRiskCap() {
+        // $16.69 equity × 2% = $0.33; 5 shares at 0.53 = $2.65, so no quote instead of a round-up
+        strategy.maxRiskPerTradePct = 0.02;
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
+        assertEquals(0, w.bidQty);
+        assertEquals(0, w.askQty);
+        assertFalse(w.resting.hasBid());
+        assertFalse(w.resting.hasAsk());
+        // A take that would need 5 shares is skipped too
+        strategy.onBook(w, book(0.40, 0.45), 0.60, 0.5, now.plusSeconds(1));
+        assertTrue(w.fills.isEmpty());
+    }
+
+    @Test
+    void quotesTheMinimumOnceItFitsUnderTheRiskCap() {
+        strategy.maxRiskPerTradePct = 0.16; // 16.69 × 0.16 = $2.67 ≥ 5 × 0.53
+        strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
+        assertEquals(5, w.bidQty);
+    }
 }

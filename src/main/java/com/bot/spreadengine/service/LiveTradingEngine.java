@@ -158,17 +158,19 @@ public class LiveTradingEngine {
     @Value("${weather.kelly-fraction:0.5}") double weatherKellyFraction;
     @Value("${weather.max-bankroll-pct:0.10}") double weatherMaxBankrollPct;
     @Value("${weather.max-order-usd:2.0}") double weatherMaxOrderUsd;
+    /** Shared per-trade risk cap (share of bankroll); 0 = off. */
+    @Value("${risk.max-risk-per-trade-pct:0.02}") double maxRiskPerTradePct;
 
     /**
      * Empirical Kelly on the all-in entry cost c = ask + taker fee:
      * f* = (p − c) / (1 − c), scaled by (1 − CV) when the signals disagree and by
      * {@code weather.kelly-fraction} (never above half Kelly), then capped at
-     * {@code weather.max-bankroll-pct} of bankroll and {@code weather.max-order-usd}.
+     * the smaller of {@code weather.max-bankroll-pct} and {@code risk.max-risk-per-trade-pct} of bankroll and {@code weather.max-order-usd}.
      */
     double computeEmpiricalKelly(double pTrue, double effectiveCost, double cv, double bankroll) {
         double multiplier = weatherKellyFraction * Math.max(0.0, 1.0 - cv); // shrink when signals disagree
-        return TradeMath.fractionalKellyUsd(pTrue, effectiveCost, multiplier, bankroll,
-            weatherMaxBankrollPct, weatherMaxOrderUsd);
+        double cap = maxRiskPerTradePct > 0 ? Math.min(weatherMaxBankrollPct, maxRiskPerTradePct) : weatherMaxBankrollPct;
+        return TradeMath.fractionalKellyUsd(pTrue, effectiveCost, multiplier, bankroll, cap, weatherMaxOrderUsd);
     }
 
     @Scheduled(fixedRate = 5000)

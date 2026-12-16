@@ -266,6 +266,22 @@
                     </tr></thead>
                     <tbody id="edge-body"></tbody>
                 </table>
+                <div class="arb-summary" id="ruin-summary" style="margin-top:14px;">
+                    <span class="arb-stat"><span class="arb-label">RISK CAP / TRADE</span><span id="ruin-cap">--</span></span>
+                    <span class="arb-stat"><span class="arb-label">5-SHARE MIN @ 0.50</span><span id="ruin-minstake">--</span></span>
+                    <span class="arb-stat"><span class="arb-label">BANKROLL FOR MIN ≤ CAP</span><span id="ruin-bankroll">--</span></span>
+                    <span class="arb-stat"><span class="arb-label">RISK OF RUIN</span><span id="ruin-horizon">--</span></span>
+                </div>
+                <table id="ruin-table">
+                    <thead><tr>
+                        <th>STRATEGY</th><th>WIN RATE</th><th>AVG WIN / LOSS</th><th>LONGEST LOSING RUN</th>
+                        <th title="Losing streak with at most a 5% chance of being beaten over the horizon">PLAN FOR</th>
+                        <th>P(6+ LOSSES IN A ROW)</th>
+                        <th>1% RISK</th><th>2% RISK</th><th>3% RISK</th><th>5-SHARE MIN</th>
+                        <th title="Smallest bankroll where always buying 5 shares keeps the kill-switch odds at or under 5%">BANKROLL FOR 5-SHARE MIN</th>
+                    </tr></thead>
+                    <tbody id="ruin-body"></tbody>
+                </table>
             </div>
         </div>
 

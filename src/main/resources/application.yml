@@ -25,6 +25,14 @@ edge:
   strategies-tested: 0
   log-path: data/edge-trades.jsonl
 
+# Risk per trade. A binary share can go to $0, so the risk of an order is its full cost.
+# At 1% vs 3% risk the same edge goes from ~2% to ~79% odds of a 20% drawdown in 100 trades
+# (see RiskOfRuin). An order whose exchange minimum (5 shares) costs more than this is skipped.
+risk:
+  max-risk-per-trade-pct: 0.02  # share of equity; 0 = off
+  ruin-horizon-trades: 100      # EDGE tab risk-of-ruin simulations look this many trades ahead
+  ruin-simulations: 4000
+
 # Weather arb sizing (LiveTradingEngine): fractional Kelly on ask + fee, shrunk by (1 − signal CV).
 # kelly-fraction is clamped to 0.5 (half Kelly) in code; the caps below bind on a small bankroll.
 weather:

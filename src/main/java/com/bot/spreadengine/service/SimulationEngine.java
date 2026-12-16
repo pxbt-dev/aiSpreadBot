@@ -81,6 +81,9 @@ public class SimulationEngine {
     @Autowired
     private EdgeTracker edgeTracker;
 
+    @Autowired(required = false)
+    private RiskOfRuinService riskOfRuin;
+
     private static final String MM_STRATEGY = "MARKET_MAKING";
     private long lastGateWarnMs = 0;
 
@@ -492,6 +495,7 @@ public class SimulationEngine {
         stats.put("edgeGate", Map.of("minTrades", edgeTracker.getMinTradesForLive(),
                                      "minTStat", edgeTracker.requiredTStat(),
                                      "strategiesTested", edgeTracker.strategiesTested()));
+        if (riskOfRuin != null) stats.put("riskOfRuin", riskOfRuin.summary());
 
         // Build / git metadata — null-safe in case maven plugins haven't run yet
         if (gitProperties != null) {
