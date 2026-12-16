@@ -464,7 +464,7 @@ public class SimulationEngine {
         List<Map<String, Object>> marketPerf = new ArrayList<>();
         performanceTracker.getAllStats().forEach((ticker, ms) -> {
             Map<String, Object> entry = new HashMap<>();
-            entry.put("ticker",   ticker);
+            entry.put("ticker",   performanceTracker.nameOf(ticker));
             entry.put("trades",   ms.trades());
             entry.put("wins",     ms.wins());
             entry.put("winRate",  df2.format(ms.winRate() * 100));

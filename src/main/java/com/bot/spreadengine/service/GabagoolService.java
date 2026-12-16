@@ -249,7 +249,7 @@ public class GabagoolService {
         positionService.addTrade(loseToken, pair.getQuestion() + " [" + loseSide + "]", "SELL", shares, 0.00, pair.getStrategy());
         reservedMarkets.remove(pair.getYesTokenId());
 
-        performanceTracker.record(pair.getYesTokenId(), settledProfit, pair.getStrategy(), false);
+        performanceTracker.record(pair.getYesTokenId(), pair.getQuestion(), settledProfit, pair.getStrategy(), false);
 
         // One edge observation per pair: paid = all-in cost of one YES+NO share pair, received = $1.
         // Closing line = sum of both legs' marks just before resolution.

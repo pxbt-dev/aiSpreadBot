@@ -290,6 +290,7 @@ const STRATEGY_LABELS = {
     'WEATHER_ARB':     { label: 'WEATHER',     color: 'var(--accent)' },
     'STRUCTURAL_ARB':  { label: 'STRUCT',      color: 'var(--purple)' },
     'GABAGOOL':        { label: 'GABAGOOL',    color: 'var(--teal)' },
+    'BTC_FAIR_VALUE':  { label: 'BTC',         color: 'var(--amber)' },
 };
 function stratBadge(strategy) {
     const s = STRATEGY_LABELS[strategy] || { label: strategy || 'MM', color: 'var(--text-dim)' };
@@ -855,13 +856,16 @@ function renderStratBreakdown(breakdown) {
     const el = document.getElementById('strat-breakdown-body');
     if (!el) return;
 
-    const STRATS = ['MARKET_MAKING', 'WEATHER_ARB', 'STRUCTURAL_ARB', 'GABAGOOL'];
     const LABELS = {
         MARKET_MAKING:  {label: 'MARKET MAKING', color: 'var(--green)'},
+        BTC_FAIR_VALUE: {label: 'BTC UP/DOWN',   color: 'var(--amber)'},
         WEATHER_ARB:    {label: 'WEATHER ARB',   color: 'var(--accent)'},
         STRUCTURAL_ARB: {label: 'STRUCTURAL',     color: 'var(--purple)'},
         GABAGOOL:       {label: 'GABAGOOL',       color: 'var(--teal)'},
     };
+    // Known strategies first, then any other strategy the server reports, so none is hidden.
+    const STRATS = [...Object.keys(LABELS),
+        ...Object.keys(breakdown).filter(s => !(s in LABELS)).sort()];
 
     const allPnLs = STRATS.map(s => Math.abs(Number((breakdown[s] || {}).pnl || 0)));
     const maxAbs = Math.max(...allPnLs, 0.001);

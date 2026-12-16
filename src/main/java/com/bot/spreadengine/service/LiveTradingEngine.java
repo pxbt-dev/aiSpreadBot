@@ -227,8 +227,7 @@ public class LiveTradingEngine {
                     // Feed real outcome back into WEKA before closing the position
                     double outcome = exitPrice > openPos.getEntryPrice() ? 1.0 : 0.0;
                     wekaService.recordTradeOutcome(tokenId, outcome);
-                    double gapCloseRealizedPnL = (exitPrice - openPos.getEntryPrice()) * openPos.getSize();
-                    performanceTracker.record(tokenId, gapCloseRealizedPnL, "WEATHER_ARB", false);
+                    // PositionService records the realised P&L for the dashboard on this sell.
                     positionService.addTrade(tokenId, openPos.getTicker(), "SELL", openPos.getSize(), exitPrice, "WEATHER_ARB");
                     messagingTemplate.convertAndSend("/topic/events",
                         new SpreadEvent("TRADE", String.format("ARB CLOSED EXIT: gap=%.1f%% @ $%.3f", gap * 100, exitPrice), 0));

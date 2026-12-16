@@ -406,7 +406,6 @@ public class BtcFairValueStrategy {
             // Redeem at $1 / $0 (no fee on redemption).
             if (upQty > 0) positions.addTrade(m.upTokenId(), ticker(m, true), "SELL", upQty, upWon ? 1.0 : 0.0, POSITION_TAG);
             if (downQty > 0) positions.addTrade(m.downTokenId(), ticker(m, false), "SELL", downQty, upWon ? 0.0 : 1.0, POSITION_TAG);
-            performance.record(m.slug(), pnl, POSITION_TAG, false);
             w.settled = true;
 
             Map<String, Object> s = new LinkedHashMap<>();
