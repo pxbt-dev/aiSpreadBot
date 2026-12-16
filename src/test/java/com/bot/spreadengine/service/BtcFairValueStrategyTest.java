@@ -43,6 +43,7 @@ class BtcFairValueStrategyTest {
         strategy.noTakeOpenSeconds = 45;
         strategy.minBuyPrice = 0.03;
         strategy.maxTotalExposurePct = 0.40;
+        strategy.maxMarketGap = 0; // off unless a test turns it on
 
         now = Instant.parse("2026-12-06T00:01:00Z");
         Instant start = Instant.parse("2026-12-06T00:00:00Z");
@@ -239,5 +240,26 @@ class BtcFairValueStrategyTest {
         strategy.maxRiskPerTradePct = 0.16; // 16.69 × 0.16 = $2.67 ≥ 5 × 0.53
         strategy.onBook(w, book(0.40, 0.70), 0.55, 0.5, now);
         assertEquals(5, w.bidQty);
+    }
+
+    @Test
+    void standsAsideWhenFairIsFarFromTheMarket() {
+        // Dec 16 20:24: Up ask 0.04 with fair 0.991, settled Down. Gap ~0.95 -> no take, no quote.
+        strategy.maxMarketGap = 0.15;
+        strategy.maxWindowExposurePct = 1.0;
+        strategy.maxTotalExposurePct = 1.0;
+        strategy.onBook(w, book(0.03, 0.04), 0.991, 0.5, now);
+        assertTrue(w.fills.isEmpty());
+        assertFalse(w.resting.hasBid());
+        assertFalse(w.resting.hasAsk());
+    }
+
+    @Test
+    void stillTakesWhenTheGapIsInsideTheLimit() {
+        strategy.maxMarketGap = 0.15;
+        strategy.maxWindowExposurePct = 1.0;
+        strategy.maxTotalExposurePct = 1.0;
+        strategy.onBook(w, book(0.48, 0.50), 0.60, 0.5, now); // mid 0.49, gap 0.11
+        assertEquals(1, w.fills.stream().filter(f -> !f.maker() && f.up()).count());
     }
 }
