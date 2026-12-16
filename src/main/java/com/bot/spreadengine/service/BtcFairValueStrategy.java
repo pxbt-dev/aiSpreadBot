@@ -102,8 +102,14 @@ public class BtcFairValueStrategy {
     @Value("${btc-fv.feed-max-age-seconds:3}") long feedMaxAgeSeconds;
     @Value("${btc-fv.paper-round-up-to-min:true}") boolean paperRoundUpToMin;
     @Value("${btc-fv.no-take-open-seconds:45}") long noTakeOpenSeconds;
-    @Value("${btc-fv.min-buy-price:0.03}") double minBuyPrice;
+    @Value("${btc-fv.min-buy-price:0.10}") double minBuyPrice;
     @Value("${btc-fv.max-total-exposure-pct:0.40}") double maxTotalExposurePct;
+    /**
+     * Stand aside when our fair and the market mid differ by more than this. The market sees the
+     * Chainlink strike and feed we only approximate, so a huge gap means our model is wrong, not
+     * that the market is. 0 = off.
+     */
+    @Value("${btc-fv.max-market-gap:0.15}") double maxMarketGap;
     /** Most a single order may risk, as a share of equity. A binary share can go to $0, so risk = cost. 0 = off. */
     @Value("${risk.max-risk-per-trade-pct:0.02}") double maxRiskPerTradePct;
 
@@ -270,6 +276,7 @@ public class BtcFairValueStrategy {
             w.resting = BtcQuoteMath.Quote.NONE;
 
             if (m.secondsLeft(now) < stopQuotingSeconds || positions.isKillSwitchActive()) return;
+            if (disagreesWithMarket(fair, book)) return;
 
             double rate = cryptoFeeRate();
             double bankroll = positions.getBankroll();
@@ -308,6 +315,16 @@ public class BtcFairValueStrategy {
             w.bidQty = bidQty;
             w.askQty = askQty;
         }
+    }
+
+    /**
+     * True when fair is further than {@link #maxMarketGap} from the Up mid. Dec 16: after the 2% cap,
+     * the only orders that fit were 4-6c asks against fairs of 0.48-0.997; all 7 settled windows lost.
+     */
+    boolean disagreesWithMarket(double fair, OrderBookTop book) {
+        if (maxMarketGap <= 0 || !book.hasBid() || !book.hasAsk()) return false;
+        double mid = (book.bestBid() + book.bestAsk()) / 2.0;
+        return Math.abs(fair - mid) > maxMarketGap;
     }
 
     private boolean take(Window w, boolean up, double pWin, double ask, double askSize, double rate,
