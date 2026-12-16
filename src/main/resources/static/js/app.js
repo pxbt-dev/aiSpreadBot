@@ -179,6 +179,7 @@ function handleStats(stats) {
     renderHistory(_latestTradeHistory);
     if (stats.arbPairs) renderArbPairs(stats.arbPairs);
     renderEdgeStats(stats);
+    renderRiskOfRuin(stats.riskOfRuin);
     renderAnalytics(stats);
 
     // Build badge — show once git metadata arrives
@@ -960,6 +961,52 @@ function renderEdgeStats(stats) {
             <span class="edge-progress-label">${Math.min(n, minTrades)}/${minTrades} · t ${edgeT == null ? '—' : edgeT.toFixed(2)}/${minT.toFixed(2)}</span>
           </td>
           <td>${live}</td>
+        </tr>`;
+    }).join('');
+}
+
+// ── Risk of ruin (losing streaks, drawdown and kill-switch odds by risk per trade) ──
+function renderRiskOfRuin(r) {
+    const body = document.getElementById('ruin-body');
+    if (!body || !r) return;
+    const setVal = (id, val) => { const el = document.getElementById(id); if (el) el.innerText = val; };
+    const pct = (v, d = 1) => v == null ? '—' : `${(Number(v) * 100).toFixed(d)}%`;
+    const usd = v => v == null ? '—' : `$${Number(v).toFixed(2)}`;
+    setVal('ruin-cap', `${pct(r.riskCapPct, 0)} = ${usd(r.riskCapUsd)} OF ${usd(r.equity)}`);
+    setVal('ruin-minstake', `${usd(r.minStakeAt50Usd)} = ${pct(r.minStakeAt50Pct)} OF EQUITY`);
+    setVal('ruin-bankroll', r.bankrollForMinStakeAt50 == null ? '—' : `$${Number(r.bankrollForMinStakeAt50).toFixed(0)}`);
+    setVal('ruin-horizon', `NEXT ${r.horizon} TRADES · ${pct(r.drawdownPct, 0)} DD · KILL = ${pct(r.killSwitchPct, 0)} BELOW START`);
+
+    const rows = Object.entries(r.strategies || {});
+    if (rows.length === 0) {
+        body.innerHTML = '<tr><td colspan="11" style="text-align:center; opacity:0.3; padding:25px; font-size:9px; letter-spacing:1px;">NO CLOSED TRADES LOGGED YET</td></tr>';
+        return;
+    }
+    const riskCol = p => p == null ? '' : p <= 0.05 ? 'var(--green)' : p <= 0.25 ? 'var(--amber)' : 'var(--red)';
+    const odds = o => o == null ? '—'
+        : `<span style="color:${riskCol(o.pDrawdown)}">DD ${pct(o.pDrawdown)}</span> · <span style="color:${riskCol(o.pKill)};font-weight:700">KILL ${pct(o.pKill)}</span>`;
+    body.innerHTML = rows.map(([name, d]) => {
+        const label = `<td style="font-weight:700">${name.replace(/_/g, ' ')}</td>`;
+        const wl = `${d.avgWinR == null ? '—' : '+' + Number(d.avgWinR).toFixed(2) + 'R'} / ${d.avgLossR == null ? '—' : Number(d.avgLossR).toFixed(2) + 'R'}`;
+        if (!d.enough) {
+            return `<tr>${label}<td>${pct(d.winRate)}</td><td>${wl}</td><td>${d.longestLosingStreak}</td>
+              <td colspan="7" style="opacity:0.4">NEED ${10 - d.trades} MORE CLOSED TRADES TO SIMULATE</td></tr>`;
+        }
+        const fr = d.fixedRisk || {};
+        const needed = d.bankrollNeededForMinStake == null ? '<span style="color:var(--red)">&gt; $2,500</span>'
+            : `$${Number(d.bankrollNeededForMinStake).toFixed(0)}`;
+        const gridTip = Object.entries(d.minStakeBankrollRuin || {}).map(([b, p]) => `$${b}: ${pct(p)}`).join('  ');
+        return `<tr>${label}
+          <td>${pct(d.winRate)}</td>
+          <td>${wl}</td>
+          <td>${d.longestLosingStreak}</td>
+          <td>${d.planForStreak} LOSSES</td>
+          <td style="color:${riskCol(d.pStreak6)}">${pct(d.pStreak6)}</td>
+          <td>${odds(fr['1%'])}</td>
+          <td>${odds(fr['2%'])}</td>
+          <td>${odds(fr['3%'])}</td>
+          <td title="5 shares at this strategy's average price = ${pct(d.minStakePct)} of equity a trade">${pct(d.minStakePct, 0)}: ${odds(d.minStake)}</td>
+          <td title="P(kill switch) by starting bankroll, always 5 shares: ${gridTip}">${needed}</td>
         </tr>`;
     }).join('');
 }

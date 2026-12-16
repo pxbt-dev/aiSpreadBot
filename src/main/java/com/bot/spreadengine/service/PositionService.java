@@ -16,7 +16,7 @@ public class PositionService {
     private final java.util.List<TradeRecord> tradeHistory = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
     public static final double INITIAL_BANKROLL = 16.69;
     // Kill switch trips when bankroll drops 40% below starting value
-    private static final double KILL_SWITCH_DRAWDOWN_PCT = 0.40;
+    public static final double KILL_SWITCH_DRAWDOWN_PCT = 0.40;
 
     private double bankroll = INITIAL_BANKROLL;
     private double totalProfit = 0.0;

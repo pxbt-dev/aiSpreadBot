@@ -104,6 +104,8 @@ public class BtcFairValueStrategy {
     @Value("${btc-fv.no-take-open-seconds:45}") long noTakeOpenSeconds;
     @Value("${btc-fv.min-buy-price:0.03}") double minBuyPrice;
     @Value("${btc-fv.max-total-exposure-pct:0.40}") double maxTotalExposurePct;
+    /** Most a single order may risk, as a share of equity. A binary share can go to $0, so risk = cost. 0 = off. */
+    @Value("${risk.max-risk-per-trade-pct:0.02}") double maxRiskPerTradePct;
 
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
     private final Map<String, Instant> lookupRetryAt = new ConcurrentHashMap<>();
@@ -273,6 +275,9 @@ public class BtcFairValueStrategy {
             double bankroll = positions.getBankroll();
             double room = Math.max(0, Math.min(bankroll * maxWindowExposurePct - w.cost(), totalRoom(w)));
             double maxUsd = Math.min(maxOrderUsd, Math.min(room, bankroll));
+            // Per-trade risk cap. This also decides the 5-share minimum: when 5 shares would cost
+            // more than the cap the order is skipped, not rounded up (see BtcQuoteMath.sizeShares).
+            if (maxRiskPerTradePct > 0) maxUsd = Math.min(maxUsd, positions.getEquity() * maxRiskPerTradePct);
 
             // 2. Take when the offer is cheap enough to beat the taker fee plus buffer. Not in the
             //    first seconds of a window: at the open our fair is a flat 0.50 off one feed print,

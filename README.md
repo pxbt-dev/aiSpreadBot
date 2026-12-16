@@ -14,7 +14,7 @@ Every 5 seconds, the bot:
 2. Compares it against the Polymarket implied probability for weather-related markets
 3. Runs a 3-model Weka ML ensemble (Linear Regression, SVM, Random Forest) trained on historical NOAA data to generate a consensus probability
 4. Calculates expected value after Polymarket's 2% fee, accounting for favourite-longshot bias calibration
-5. Sizes positions using empirical half-Kelly, adjusted for signal disagreement (coefficient of variation)
+5. Sizes positions using empirical half-Kelly, adjusted for signal disagreement (coefficient of variation), and never risks more than `risk.max-risk-per-trade-pct` (2%) of equity on one order; an order whose 5-share exchange minimum costs more than that is skipped
 6. For high-confidence trades (≥ 0.85), calls Claude to perform a holistic audit before placing the order
 
 ### 2. Market-Making (secondary)
