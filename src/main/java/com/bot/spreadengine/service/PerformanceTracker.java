@@ -1,8 +1,16 @@
 package com.bot.spreadengine.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.annotation.PostConstruct;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -17,6 +25,10 @@ import java.util.concurrent.ConcurrentHashMap;
  *   <li>Any stop-loss triggers a 30-minute cooldown: the market is excluded from
  *       emitTrade() selection while the cooldown is active.</li>
  * </ul>
+ *
+ * <p>{@link PositionService} records every realised close here, so every strategy shows up in the
+ * dashboard's Strategy Breakdown. Closes are appended to {@code performance.log-path} (JSON lines)
+ * and replayed on startup, so the stats survive a redeploy when that path is on the data volume.
  */
 @Service
 @Slf4j
@@ -46,6 +58,35 @@ public class PerformanceTracker {
     /** Per-strategy session totals {strategy → [wins, trades, totalPnL]} */
     private final ConcurrentHashMap<String, double[]> strategyStats = new ConcurrentHashMap<>();
 
+    /** key (token id) → readable market name for the dashboard */
+    private final ConcurrentHashMap<String, String> names = new ConcurrentHashMap<>();
+
+    /** One realised close, as written to the log. */
+    public record Close(long ts, String key, String name, double pnl, String strategy, boolean stopLoss) {}
+
+    @Value("${performance.log-path:data/performance.jsonl}")
+    String logPath = "";
+
+    private final ObjectMapper mapper = new ObjectMapper();
+
+    @PostConstruct
+    void load() {
+        if (logPath == null || logPath.isBlank()) return;
+        Path p = Path.of(logPath);
+        if (!Files.exists(p)) return;
+        int n = 0;
+        try {
+            for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
+                if (line.isBlank()) continue;
+                try { apply(mapper.readValue(line, Close.class)); n++; }
+                catch (IOException e) { log.warn("📚 Skipping bad performance line: {}", e.getMessage()); }
+            }
+            log.info("📚 Reloaded {} closed trades from {}", n, logPath);
+        } catch (IOException e) {
+            log.warn("📚 Could not read {}: {}", logPath, e.getMessage());
+        }
+    }
+
     // ─── Public API ──────────────────────────────────────────────────────────
 
     /**
@@ -57,30 +98,68 @@ public class PerformanceTracker {
      * @param isStopLoss true → apply 30-min cooldown
      */
     public void record(String ticker, double pnl, String strategy, boolean isStopLoss) {
-        long newCooldown = isStopLoss ? System.currentTimeMillis() + COOLDOWN_MS : 0L;
+        record(ticker, ticker, pnl, strategy, isStopLoss);
+    }
 
-        stats.merge(ticker,
-            new MarketStats(1, pnl > 0 ? 1 : 0, pnl, newCooldown),
+    /**
+     * Record a realised close under {@code key} (token id, which the scanner looks up), shown on the
+     * dashboard as {@code name}.
+     */
+    public void record(String key, String name, double pnl, String strategy, boolean isStopLoss) {
+        Close c = new Close(System.currentTimeMillis(), key, name == null ? key : name, pnl,
+            strategy == null ? "MARKET_MAKING" : strategy, isStopLoss);
+        apply(c);
+        append(c);
+        if (isStopLoss) {
+            log.warn("📚 LEARN: '{}' stop-lossed — 30-min cooldown applied", c.name());
+        } else {
+            MarketStats s = stats.get(key);
+            log.debug("📚 LEARN: '{}' pnl={} | winRate={}%",
+                c.name(), String.format("%.4f", pnl),
+                String.format("%.0f", s.winRate() * 100));
+        }
+    }
+
+    /** Start the post-stop-loss cooldown on a market without counting another trade. */
+    public void startCooldown(String key) {
+        long until = System.currentTimeMillis() + COOLDOWN_MS;
+        stats.merge(key, new MarketStats(0, 0, 0, until),
+            (old, n) -> new MarketStats(old.trades(), old.wins(), old.totalPnL(), until));
+        log.warn("📚 LEARN: '{}' stop-lossed — 30-min cooldown applied", names.getOrDefault(key, key));
+    }
+
+    private void apply(Close c) {
+        double pnl = c.pnl();
+        long cooldown = c.stopLoss() ? c.ts() + COOLDOWN_MS : 0L;
+        stats.merge(c.key(),
+            new MarketStats(1, pnl > 0 ? 1 : 0, pnl, cooldown),
             (old, n) -> new MarketStats(
                 old.trades() + 1,
                 old.wins()   + (pnl > 0 ? 1 : 0),
                 old.totalPnL() + pnl,
-                isStopLoss ? newCooldown : old.cooldownUntil()
+                c.stopLoss() ? cooldown : old.cooldownUntil()
             ));
-
-        // Strategy aggregation
-        strategyStats.merge(strategy == null ? "MARKET_MAKING" : strategy,
+        if (c.name() != null) names.put(c.key(), c.name());
+        strategyStats.merge(c.strategy(),
             new double[]{pnl > 0 ? 1 : 0, 1, pnl},
             (old, n) -> new double[]{old[0] + n[0], old[1] + 1, old[2] + pnl});
+    }
 
-        if (isStopLoss) {
-            log.warn("📚 LEARN: '{}' stop-lossed — 30-min cooldown applied", ticker);
-        } else {
-            MarketStats s = stats.get(ticker);
-            log.debug("📚 LEARN: '{}' pnl={} | winRate={}%",
-                ticker, String.format("%.4f", pnl),
-                String.format("%.0f", s.winRate() * 100));
+    private synchronized void append(Close c) {
+        if (logPath == null || logPath.isBlank()) return;
+        try {
+            Path p = Path.of(logPath);
+            if (p.getParent() != null) Files.createDirectories(p.getParent());
+            Files.writeString(p, mapper.writeValueAsString(c) + "\n", StandardCharsets.UTF_8,
+                StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException e) {
+            log.warn("📚 Could not append to {}: {}", logPath, e.getMessage());
         }
+    }
+
+    /** Readable name for a market key (falls back to the key). */
+    public String nameOf(String key) {
+        return names.getOrDefault(key, key);
     }
 
     /** Returns true if this market is currently in its post-stop-loss cooldown. */

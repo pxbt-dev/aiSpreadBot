@@ -31,6 +31,12 @@ public class PositionService {
 
     void setEdgeTracker(EdgeTracker edgeTracker) { this.edgeTracker = edgeTracker; }
 
+    /** Optional for the same reason. Every realised close is reported here for the dashboard. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PerformanceTracker performanceTracker;
+
+    void setPerformanceTracker(PerformanceTracker performanceTracker) { this.performanceTracker = performanceTracker; }
+
     @Data
     public static class Position {
         private String tokenId;
@@ -93,6 +99,7 @@ public class PositionService {
                     String.format("%.4f", realizedTradePnL), ticker);
                 // Short: "paid" is the buy-back price, "received" the original sale price
                 recordEdge(pos.getStrategy(), tokenId, closingQty, fillPrice, oldEntry, false);
+                recordPerformance(pos.getStrategy(), tokenId, ticker, realizedTradePnL);
             }
         } else {
             bankroll += tradeValue;
@@ -106,6 +113,7 @@ public class PositionService {
                 log.info("💰 REALIZED PROFIT: ${} on {} (Price: {}, Entry: {})",
                     String.format("%.4f", realizedTradePnL), ticker, fillPrice, oldEntry);
                 recordEdge(pos.getStrategy(), tokenId, closingQty, oldEntry, fillPrice, true);
+                recordPerformance(pos.getStrategy(), tokenId, ticker, realizedTradePnL);
             }
         }
         
@@ -146,6 +154,16 @@ public class PositionService {
             pos.setPnl((fillPrice - pos.getEntryPrice()) * newSize);
             openPositions.put(tokenId, pos);
         }
+    }
+
+    /**
+     * Counts the close in the dashboard's per-strategy and per-market stats. Pair legs are skipped:
+     * GabagoolService records each pair once, at settlement, so a pair isn't a win plus a loss.
+     */
+    private void recordPerformance(String strategy, String tokenId, String ticker, double pnl) {
+        if (performanceTracker == null) return;
+        if (strategy != null && GabagoolService.PAIR_STRATEGIES.contains(strategy)) return;
+        performanceTracker.record(tokenId, ticker, pnl, strategy, false);
     }
 
     /**

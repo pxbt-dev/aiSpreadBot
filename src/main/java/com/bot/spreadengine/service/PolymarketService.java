@@ -95,16 +95,29 @@ public class PolymarketService {
      * Weather markets are niche and often outside the top-200 by liquidity.
      */
     public Mono<List<Map<String, Object>>> fetchWeatherMarkets() {
+        // /markets/keyset ignores tag_slug (it returned the same election markets as the main
+        // fetch), so weather markets were never fetched. /events honours it; flatten its markets.
         return webClient.get()
-                .uri(GAMMA_BASE_URL + "/markets/keyset?active=true&closed=false&limit=100&tag_slug=weather")
+                .uri(GAMMA_BASE_URL + "/events?tag_slug=weather&active=true&closed=false&limit=100")
                 .retrieve()
-                .bodyToMono(Map.class)
-                .map(map -> {
-                    Object markets = map.get("markets");
-                    return markets instanceof List ? (List<Map<String, Object>>) markets : Collections.<Map<String, Object>>emptyList();
+                .bodyToMono(List.class)
+                .map(events -> {
+                    List<Map<String, Object>> out = new java.util.ArrayList<>();
+                    for (Object e : (List<Object>) events) {
+                        if (!(e instanceof Map<?, ?> event)) continue;
+                        Object ms = event.get("markets");
+                        if (!(ms instanceof List<?> list)) continue;
+                        for (Object m : list) {
+                            if (m instanceof Map<?, ?> market && !Boolean.TRUE.equals(market.get("closed"))) {
+                                out.add((Map<String, Object>) market);
+                            }
+                        }
+                    }
+                    log.debug("⛅ Weather fetch: {} markets", out.size());
+                    return out;
                 })
                 .onErrorResume(e -> {
-                    log.warn("Weather-category fetch unavailable (tag may not exist): {}", e.getMessage());
+                    log.warn("Weather-category fetch unavailable: {}", e.getMessage());
                     return Mono.just(Collections.emptyList());
                 });
     }

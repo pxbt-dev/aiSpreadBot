@@ -33,6 +33,10 @@ risk:
   ruin-horizon-trades: 100      # EDGE tab risk-of-ruin simulations look this many trades ahead
   ruin-simulations: 4000
 
+# Dashboard Strategy Breakdown / Market Reputation: every realised close, replayed on startup.
+performance:
+  log-path: data/performance.jsonl
+
 # Weather arb sizing (LiveTradingEngine): fractional Kelly on ask + fee, shrunk by (1 − signal CV).
 # kelly-fraction is clamped to 0.5 (half Kelly) in code; the caps below bind on a small bankroll.
 weather:

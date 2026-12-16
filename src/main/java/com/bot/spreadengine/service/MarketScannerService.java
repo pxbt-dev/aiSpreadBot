@@ -144,7 +144,9 @@ public class MarketScannerService {
         // Weather markets are niche and often outside the liquidity top-200.
         Flux<Map<String, Object>> marketFlux = Flux.merge(
                 polymarketService.fetchActiveMarkets().flatMapMany(Flux::fromIterable),
+                // Only the weather markets our signal can price, so the rest don't cost a Claude check each
                 polymarketService.fetchWeatherMarkets().flatMapMany(Flux::fromIterable)
+                    .filter(m -> fitsNoaaSignal(String.valueOf(m.getOrDefault("question", ""))))
             )
             .distinct(m -> {
                 String[] ids = parseClobTokenIds(m.getOrDefault("clobTokenIds", null));
@@ -239,9 +241,8 @@ public class MarketScannerService {
                         });
                 });
             })
-            .sort((a, b) -> Double.compare(b.score(), a.score()))
-            .take(10) // Wider net so we can split primary/secondary properly
             .collectList()
+            .map(MarketScannerService::selectCandidates)
             .subscribe(markets -> {
                 long weatherCount = markets.stream().filter(ScannedMarket::isWeather).count();
                 log.info("🔍 Scanner top-10 candidates: {} total, {} weather", markets.size(), weatherCount);
@@ -275,7 +276,7 @@ public class MarketScannerService {
                     m.isWeather() ? "WEATHER/ARB" : "MM", String.format("%.3f", m.mid()), m.question()));
 
                 if (weatherCount == 0) {
-                    log.warn("⚠️ No weather markets found in top 200 active markets — weather arb disabled until next scan");
+                    log.warn("⚠️ No weather market fits the NOAA signal (NYC rain) — weather arb idle until next scan");
                 }
 
                 // One Claude call per scan cycle — asynchronous, non-blocking
@@ -284,6 +285,43 @@ public class MarketScannerService {
                         new SpreadEvent("SCAN_INSIGHT", insight, 0)),
                         e -> log.warn("Scan insight failed: {}", e.getMessage()));
             }, e -> log.error("Market scan failed: {}", e.getMessage()));
+    }
+
+    /** Non-weather candidates kept for market making. */
+    static final int MM_SLOTS = 10;
+
+    /**
+     * Top {@link #MM_SLOTS} non-weather markets by score, plus the best weather market the NOAA
+     * signal can price, in a slot of its own. Before Dec 16 weather competed with everything on
+     * liquidity and never made the top 10, so the weather strategy never got a market.
+     */
+    static List<ScannedMarket> selectCandidates(List<ScannedMarket> all) {
+        java.util.Comparator<ScannedMarket> byScore = (a, b) -> Double.compare(b.score(), a.score());
+        List<ScannedMarket> out = new ArrayList<>(all.stream()
+            .filter(m -> !m.isWeather())
+            .sorted(byScore)
+            .limit(MM_SLOTS)
+            .toList());
+        all.stream()
+            .filter(ScannedMarket::isWeather)
+            .filter(m -> fitsNoaaSignal(m.question()))
+            .sorted(byScore)
+            .findFirst()
+            .ifPresent(out::add);
+        return out;
+    }
+
+    /**
+     * The weather strategy's signal is NOAA's next-period chance of rain at NYC Central Park, so it
+     * can only price "will it rain in NYC" style markets. Temperature brackets, monthly inch totals
+     * and climate-record markets would be traded on an unrelated number.
+     */
+    static boolean fitsNoaaSignal(String question) {
+        if (question == null) return false;
+        String q = question.toLowerCase();
+        boolean nyc = q.contains("nyc") || q.contains("new york");
+        boolean rain = q.contains("rain") || q.contains("precip");
+        return nyc && rain && !q.contains("inch");
     }
 
     private boolean isWeatherMarket(String question) {

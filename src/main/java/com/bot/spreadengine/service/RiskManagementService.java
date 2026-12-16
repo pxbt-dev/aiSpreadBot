@@ -170,7 +170,8 @@ public class RiskManagementService {
             : (pos.getEntryPrice() - mid)  * pos.getSize();
         boolean isStopLoss = reason.equals("STOP_LOSS");
 
-        performanceTracker.record(pos.getTokenId(), realizedPnL, pos.getStrategy(), isStopLoss);
+        // The sell above already counted this close in PerformanceTracker; a stop-loss also cools the market down.
+        if (isStopLoss) performanceTracker.startCooldown(pos.getTokenId());
 
         double pnlPct = pos.getEntryPrice() > 0
             ? ((mid - pos.getEntryPrice()) / pos.getEntryPrice()) * 100 : 0;
