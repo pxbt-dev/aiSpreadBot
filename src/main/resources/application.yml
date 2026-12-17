@@ -84,7 +84,7 @@ btc-fv:
 neg-risk-arb:
   enabled: true
   scan-ms: 120000            # full scan of open Gamma events every 2 min
-  max-pages: 20              # x50 events per page
+  max-pages: 50              # x20 events per page (1,000 events), parsed page by page
   max-candidates: 20         # events near a lock at Gamma prices whose live books get checked
   min-profit-per-unit: 0.01  # min locked $ per basket unit after fees
   max-basket-usd: 5.0
