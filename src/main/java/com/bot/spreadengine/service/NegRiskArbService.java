@@ -43,7 +43,7 @@ public class NegRiskArbService {
     public static final String STRATEGY = "NEG_RISK_ARB";
     /** Gamma prices are cached; look at the live books when Gamma is within this of a lock. */
     static final double GAMMA_TOLERANCE = 0.01;
-    private static final int PAGE_SIZE = 50;
+    private static final int PAGE_SIZE = 20;
     private static final int BOOK_CONCURRENCY = 4;
     private static final int NEAR_MISS_ROWS = 10;
 
@@ -66,7 +66,7 @@ public class NegRiskArbService {
                              RiskManagementService riskManagementService, SimpMessagingTemplate messagingTemplate,
                              PerformanceTracker performanceTracker, FeeModel feeModel, EdgeTracker edgeTracker,
                              @Value("${neg-risk-arb.enabled:true}") boolean enabled,
-                             @Value("${neg-risk-arb.max-pages:20}") int maxPages,
+                             @Value("${neg-risk-arb.max-pages:50}") int maxPages,
                              @Value("${neg-risk-arb.max-candidates:20}") int maxCandidates,
                              @Value("${neg-risk-arb.min-profit-per-unit:0.01}") double minProfitPerUnit,
                              @Value("${neg-risk-arb.max-basket-usd:5.0}") double maxBasketUsd,
@@ -123,6 +123,8 @@ public class NegRiskArbService {
     private final CopyOnWriteArrayList<Basket> baskets = new CopyOnWriteArrayList<>();
     private final Set<String> reservedEvents = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean scanning = new AtomicBoolean(false);
+    private volatile Instant scanStartedAt;
+    private static final java.time.Duration SCAN_TIMEOUT = java.time.Duration.ofMinutes(5);
     private final AtomicBoolean settling = new AtomicBoolean(false);
 
     private volatile Map<String, Object> lastScan = Map.of("status", "not run yet");
@@ -137,52 +139,65 @@ public class NegRiskArbService {
     public void scan() {
         if (!enabled) return;
         if (riskManagementService.isKillSwitchActive()) return;
-        if (!scanning.compareAndSet(false, true)) return;
+        if (!scanning.compareAndSet(false, true)) {
+            // A scan killed by a fatal error (an OutOfMemoryError skips doFinally) would leave the
+            // flag set for good; treat one older than the timeout as dead.
+            Instant at = scanStartedAt;
+            if (at == null || Instant.now().isBefore(at.plus(SCAN_TIMEOUT).plusSeconds(60))) return;
+            log.warn("[NegRisk] previous scan from {} never finished; starting a new one", at);
+        }
 
         Instant started = Instant.now();
+        scanStartedAt = started;
+        // Parse each event into a compact NegRiskEvent as its page arrives, so only the current
+        // page's raw JSON maps are on the heap. Collecting every raw event first (up to
+        // max-pages × PAGE_SIZE full Gamma events, every market and description included) ran
+        // the ~120 MB default heap out of memory on the first scan after each deploy.
+        int[] scanned = {0};
+        Map<String, Integer> skipped = new TreeMap<>();
+        int[] negRisk = {0};
         fetchAllOpenEvents()
+            .handle((Map<String, Object> e, reactor.core.publisher.SynchronousSink<NegRiskEvent> sink) -> {
+                scanned[0]++;
+                double fallback = FeeModel.classifyRate(null, String.valueOf(e.get("title")), false, false);
+                NegRiskEvent ev = NegRiskEvent.parse(e, fallback);
+                if ("not neg risk".equals(ev.skipReason())) return;
+                negRisk[0]++;
+                if (ev.eligible()) sink.next(ev);
+                else skipped.merge(bucket(ev.skipReason()), 1, Integer::sum);
+            })
             .collectList()
-            .flatMapMany(events -> {
-                Map<String, Integer> skipped = new TreeMap<>();
-                List<NegRiskEvent> eligible = new ArrayList<>();
-                int negRisk = 0;
-                for (Map<String, Object> e : events) {
-                    double fallback = FeeModel.classifyRate(null, String.valueOf(e.get("title")), false, false);
-                    NegRiskEvent ev = NegRiskEvent.parse(e, fallback);
-                    if ("not neg risk".equals(ev.skipReason())) continue;
-                    negRisk++;
-                    if (ev.eligible()) eligible.add(ev);
-                    else skipped.merge(bucket(ev.skipReason()), 1, Integer::sum);
-                }
-
+            .flatMapMany(eligible -> {
                 List<NegRiskEvent> candidates = rankCandidates(eligible);
                 nearMisses = nearMisses(eligible);
 
                 Map<String, Object> s = new LinkedHashMap<>();
                 s.put("at", started.toString());
-                s.put("eventsScanned", events.size());
-                s.put("negRiskEvents", negRisk);
+                s.put("eventsScanned", scanned[0]);
+                s.put("negRiskEvents", negRisk[0]);
                 s.put("eligible", eligible.size());
                 s.put("skipped", skipped);
                 s.put("candidatesCheckedOnClob", candidates.size());
                 lastScan = s;
                 log.info("🧺 [NegRisk] scanned {} open events: {} neg risk, {} complete baskets, {} near a lock",
-                    events.size(), negRisk, eligible.size(), candidates.size());
+                    scanned[0], negRisk[0], eligible.size(), candidates.size());
 
                 return Flux.fromIterable(candidates);
             })
             .concatMap(this::checkLive)
+            .timeout(SCAN_TIMEOUT)
             .doFinally(sig -> scanning.set(false))
             .subscribe(b -> { }, err -> log.warn("[NegRisk] scan error: {}", err.getMessage()));
     }
 
     private Flux<Map<String, Object>> fetchAllOpenEvents() {
+        // concatMap-style paging: the next page is requested only after this one is consumed.
         return polymarketService.fetchOpenEventsPage(null, PAGE_SIZE)
-            .expand(page -> page.nextCursor() == null || page.nextCursor().isBlank() || page.events().isEmpty()
+            .expandDeep(page -> page.nextCursor() == null || page.nextCursor().isBlank() || page.events().isEmpty()
                 ? Mono.empty()
-                : polymarketService.fetchOpenEventsPage(page.nextCursor(), PAGE_SIZE))
+                : polymarketService.fetchOpenEventsPage(page.nextCursor(), PAGE_SIZE), 1)
             .take(maxPages)
-            .flatMapIterable(PolymarketService.EventsPage::events);
+            .concatMapIterable(PolymarketService.EventsPage::events, 1);
     }
 
     /** Events whose Gamma prices are within {@link #GAMMA_TOLERANCE} of a YES or NO lock, closest first. */

@@ -72,6 +72,37 @@ class NegRiskArbServiceTest {
     }
 
     @Test
+    void scansEveryPageAndFindsALockOnALaterPage() {
+        PolymarketService poly = mock(PolymarketService.class);
+        RiskManagementService risk = mock(RiskManagementService.class);
+        PositionService positions = new PositionService();
+        when(risk.isKillSwitchActive()).thenReturn(false);
+
+        Map<String, Object> plain = new HashMap<>(Map.of("id", "1", "title", "Not neg risk"));
+        Map<String, Object> ev = NegRiskEventTest.event(
+            NegRiskEventTest.market("a", "A", 0.28, 0.30),
+            NegRiskEventTest.market("b", "B", 0.28, 0.30),
+            NegRiskEventTest.market("c", "C", 0.33, 0.35));
+        when(poly.fetchOpenEventsPage(isNull(), anyInt()))
+            .thenReturn(Mono.just(new PolymarketService.EventsPage(List.of(plain), "p2")));
+        when(poly.fetchOpenEventsPage(eq("p2"), anyInt()))
+            .thenReturn(Mono.just(new PolymarketService.EventsPage(List.of(ev), null)));
+        when(poly.getOrderBook("aY")).thenReturn(Mono.just(book(0.30, 100)));
+        when(poly.getOrderBook("bY")).thenReturn(Mono.just(book(0.30, 100)));
+        when(poly.getOrderBook("cY")).thenReturn(Mono.just(book(0.35, 100)));
+
+        NegRiskArbService svc = new NegRiskArbService(poly, positions, risk, mock(SimpMessagingTemplate.class),
+            mock(PerformanceTracker.class), new FeeModel(), mock(EdgeTracker.class), true, 5, 20, 0.01, 5.0, 0.30);
+        svc.scan();
+
+        assertEquals(1, svc.baskets().size());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> last = (Map<String, Object>) svc.summary().get("lastScan");
+        assertEquals(2, last.get("eventsScanned"));
+        assertEquals(1, last.get("negRiskEvents"));
+    }
+
+    @Test
     void doesNotSettleUntilEveryLegHasResolved() {
         PolymarketService poly = mock(PolymarketService.class);
         RiskManagementService risk = mock(RiskManagementService.class);
