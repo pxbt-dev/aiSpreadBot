@@ -25,6 +25,17 @@ public class PositionService {
     private double totalVolume = 0.0;
     private int totalTrades = 0;
 
+    /**
+     * Strategies whose fills are simulated (MM paper fills at mid ± 0.001, which can't lose).
+     * Their realised P&L is kept apart and they don't move bankroll, equity or the kill switch.
+     */
+    public static final java.util.Set<String> SIMULATED_STRATEGIES = java.util.Set.of("MARKET_MAKING");
+    private double simulatedProfit = 0.0;
+
+    public static boolean isSimulated(String strategy) {
+        return strategy == null || SIMULATED_STRATEGIES.contains(strategy);
+    }
+
     /** Optional so PositionService can still be built with {@code new} in tests. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private EdgeTracker edgeTracker;
@@ -92,9 +103,7 @@ public class PositionService {
             if (oldSize > 0 && wasShort) {
                 int closingQty = Math.min(qty, oldSize);
                 realizedTradePnL = closingQty * (oldEntry - fillPrice);
-                totalProfit += realizedTradePnL;
-                if (realizedTradePnL >= 0) grossWins += realizedTradePnL;
-                else grossLosses += realizedTradePnL;
+                bookRealized(pos.getStrategy(), realizedTradePnL);
                 log.info("💰 REALIZED PROFIT (SHORT COVER): ${} on {}",
                     String.format("%.4f", realizedTradePnL), ticker);
                 // Short: "paid" is the buy-back price, "received" the original sale price
@@ -107,9 +116,7 @@ public class PositionService {
             if (oldSize > 0 && !wasShort) {
                 int closingQty = Math.min(qty, oldSize);
                 realizedTradePnL = closingQty * (fillPrice - oldEntry);
-                totalProfit += realizedTradePnL;
-                if (realizedTradePnL >= 0) grossWins += realizedTradePnL;
-                else grossLosses += realizedTradePnL;
+                bookRealized(pos.getStrategy(), realizedTradePnL);
                 log.info("💰 REALIZED PROFIT: ${} on {} (Price: {}, Entry: {})",
                     String.format("%.4f", realizedTradePnL), ticker, fillPrice, oldEntry);
                 recordEdge(pos.getStrategy(), tokenId, closingQty, oldEntry, fillPrice, true);
@@ -196,8 +203,34 @@ public class PositionService {
         return new java.util.ArrayList<>(openPositions.values());
     }
 
-    public double getBankroll() { return bankroll; }
+    /**
+     * Cash as if the simulated strategies had never traded: their realised P&L is taken back out
+     * and the cash tied up in (or received for) their open positions is put back. So MM paper
+     * fills can't prop up sizing, equity or the kill switch.
+     */
+    public synchronized double getBankroll() {
+        double simCost = 0.0;
+        for (Position p : openPositions.values()) {
+            if (!isSimulated(p.getStrategy())) continue;
+            double cost = p.getSize() * p.getEntryPrice();
+            simCost += "SELL".equalsIgnoreCase(p.getSide()) ? -cost : cost;
+        }
+        return bankroll - simulatedProfit + simCost;
+    }
+
+    /** Raw cash including simulated fills. */
+    public synchronized double getRawBankroll() { return bankroll; }
+    private void bookRealized(String strategy, double pnl) {
+        if (isSimulated(strategy)) { simulatedProfit += pnl; return; }
+        totalProfit += pnl;
+        if (pnl >= 0) grossWins += pnl;
+        else grossLosses += pnl;
+    }
+
+    /** Realised P&L of real (non-simulated) strategies. */
     public double getTotalProfit() { return totalProfit; }
+    /** Realised P&L of simulated MM fills, shown apart on the dashboard. */
+    public double getSimulatedProfit() { return simulatedProfit; }
     public double getGrossWins() { return grossWins; }
     public double getGrossLosses() { return grossLosses; }
     public double getTotalVolume() { return totalVolume; }
@@ -214,10 +247,11 @@ public class PositionService {
     public synchronized double getEquity() {
         double marked = 0.0;
         for (Position p : openPositions.values()) {
+            if (isSimulated(p.getStrategy())) continue; // simulated positions are held at cost, see getBankroll
             double value = p.getSize() * p.getLastPrice();
             marked += "SELL".equalsIgnoreCase(p.getSide()) ? -value : value;
         }
-        return bankroll + marked;
+        return getBankroll() + marked;
     }
 
     public boolean isKillSwitchActive() {
@@ -227,6 +261,7 @@ public class PositionService {
     public Map<String, Position> getPositionMap() { return openPositions; }
     public void resetSession() {
         openPositions.clear();
+        this.simulatedProfit = 0.0;
         tradeHistory.clear();
         this.totalProfit = 0.0;
         this.grossWins = 0.0;
