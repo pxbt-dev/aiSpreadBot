@@ -106,6 +106,27 @@ class EdgeTrackerTest {
     }
 
     @Test
+    void simulatedMarketMakingIsNeverCounted(@TempDir Path dir) throws Exception {
+        String path = dir.resolve("edge.jsonl").toString();
+        EdgeTracker first = new EdgeTracker(1, 0, path);
+        PositionService ps = new PositionService();
+        ps.setEdgeTracker(first);
+        ps.addTrade("a", "A", "BUY", 4, 0.40, "MARKET_MAKING");
+        ps.addTrade("a", "A", "SELL", 4, 0.402, "MARKET_MAKING");
+        assertTrue(first.getTrades().isEmpty());
+
+        // Trades saved before the simulator was switched off: ignored, but left in the file.
+        first.recordClose("MARKET_MAKING", "tok", 2, 0.40, 0.402, Double.NaN);
+        first.recordClose("WEATHER_ARB", "tok", 1, 0.40, 0.38, Double.NaN);
+        EdgeTracker second = new EdgeTracker(1, 0, path);
+        second.load();
+        assertEquals(java.util.Set.of("WEATHER_ARB"), second.strategies());
+        assertEquals(1, second.strategiesTested());
+        assertFalse(second.isLiveAllowed("MARKET_MAKING"));
+        assertEquals(2, java.nio.file.Files.readAllLines(Path.of(path)).size());
+    }
+
+    @Test
     void positionServiceLogsEdgeOnCloseButNotForPairLegs() {
         EdgeTracker t = tracker(1, 0);
         PositionService ps = new PositionService();

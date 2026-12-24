@@ -74,14 +74,20 @@ public class PerformanceTracker {
         if (logPath == null || logPath.isBlank()) return;
         Path p = Path.of(logPath);
         if (!Files.exists(p)) return;
-        int n = 0;
+        int n = 0, hidden = 0;
         try {
             for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
-                try { apply(mapper.readValue(line, Close.class)); n++; }
+                try {
+                    Close c = mapper.readValue(line, Close.class);
+                    // Old simulated MM closes stay in the file but are never counted.
+                    if (PositionService.isSimulated(c.strategy())) { hidden++; continue; }
+                    apply(c);
+                    n++;
+                }
                 catch (IOException e) { log.warn("📚 Skipping bad performance line: {}", e.getMessage()); }
             }
-            log.info("📚 Reloaded {} closed trades from {}", n, logPath);
+            log.info("📚 Reloaded {} closed trades from {} ({} simulated ones ignored)", n, logPath, hidden);
         } catch (IOException e) {
             log.warn("📚 Could not read {}: {}", logPath, e.getMessage());
         }

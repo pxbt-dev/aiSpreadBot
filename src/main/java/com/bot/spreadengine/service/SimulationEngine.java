@@ -85,6 +85,13 @@ public class SimulationEngine {
     private RiskOfRuinService riskOfRuin;
 
     private static final String MM_STRATEGY = "MARKET_MAKING";
+
+    /**
+     * Off by default: the simulator fills every order at mid ∓ 0.001, so its profit is just a trade
+     * count. It also gates the MM live-order path, which shares {@link #emitTrade}.
+     */
+    @org.springframework.beans.factory.annotation.Value("${market-making.simulator-enabled:false}")
+    boolean mmSimulatorEnabled = false;
     private long lastGateWarnMs = 0;
 
     @Autowired(required = false)
@@ -118,6 +125,7 @@ public class SimulationEngine {
     
     @Scheduled(fixedRate = 10000) // Every 10 seconds for small balances
     public void emitTrade() {
+        if (!mmSimulatorEnabled) return;
         // Prefer scanner markets — they have validated Gamma prices and active liquidity.
         // Falling back to the raw CLOB pool causes most picks to fail getMidpoint (V2 CLOB
         // returns 0 for inactive books), which produces near-zero trade throughput.
@@ -238,7 +246,7 @@ public class SimulationEngine {
 
     @EventListener(ApplicationReadyEvent.class)
     public void runInitialBacktest() {
-        if (liveMode && !dryRun) {
+        if (mmSimulatorEnabled && liveMode && !dryRun) {
             log.warn("🔒 Dry-run is OFF. {}", edgeTracker.liveGateStatus(MM_STRATEGY));
         }
         log.info("INITIATING HIGH-RESOLUTION BACKTEST AT STARTUP...");
@@ -425,17 +433,11 @@ public class SimulationEngine {
         stats.put("profit", df2.format(positionService.getTotalProfit()));
         stats.put("grossWins", df2.format(positionService.getGrossWins()));
         stats.put("grossLosses", df2.format(positionService.getGrossLosses()));
-        // Real strategies only: simulated MM fills are reported apart as mmSimProfit / mmSimUnrealized.
+        // Real strategies only: simulated MM fills never count.
         double unrealizedPnL = positionService.getPositions().stream()
             .filter(p -> !PositionService.isSimulated(p.getStrategy()))
             .mapToDouble(PositionService.Position::getPnl)
             .sum();
-        double mmSimUnrealized = positionService.getPositions().stream()
-            .filter(p -> PositionService.isSimulated(p.getStrategy()))
-            .mapToDouble(PositionService.Position::getPnl)
-            .sum();
-        stats.put("mmSimProfit", df2.format(positionService.getSimulatedProfit()));
-        stats.put("mmSimUnrealized", df2.format(mmSimUnrealized));
         stats.put("equity", df2.format(positionService.getEquity()));
         stats.put("sessionPnL", df2.format(positionService.getTotalProfit() + unrealizedPnL));
         stats.put("bankroll", df2.format(positionService.getBankroll()));
@@ -500,7 +502,6 @@ public class SimulationEngine {
 
         // Edge tracking: per-strategy edge / CLV t statistics and the live-trading gate
         stats.put("edgeStats", edgeTracker.summary());
-        stats.put("liveGate", edgeTracker.liveGateStatus(MM_STRATEGY));
         stats.put("edgeGate", Map.of("minTrades", edgeTracker.getMinTradesForLive(),
                                      "minTStat", edgeTracker.requiredTStat(),
                                      "strategiesTested", edgeTracker.strategiesTested()));

@@ -37,6 +37,11 @@ risk:
 performance:
   log-path: data/performance.jsonl
 
+# Paper market-making simulator (SimulationEngine). Off: it assumed every order filled at mid ∓ 0.001,
+# so its profit was only a trade count. Old simulated trades stay in the log files but are ignored.
+market-making:
+  simulator-enabled: false
+
 # Weather arb sizing (LiveTradingEngine): fractional Kelly on ask + fee, shrunk by (1 − signal CV).
 # kelly-fraction is clamped to 0.5 (half Kelly) in code; the caps below bind on a small bankroll.
 weather:

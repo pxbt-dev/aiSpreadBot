@@ -166,19 +166,21 @@ public class PositionService {
     /**
      * Counts the close in the dashboard's per-strategy and per-market stats. Pair legs are skipped:
      * GabagoolService records each pair once, at settlement, so a pair isn't a win plus a loss.
+     * Simulated strategies are skipped too: their results mean nothing.
      */
     private void recordPerformance(String strategy, String tokenId, String ticker, double pnl) {
-        if (performanceTracker == null) return;
+        if (performanceTracker == null || isSimulated(strategy)) return;
         if (strategy != null && GabagoolService.PAIR_STRATEGIES.contains(strategy)) return;
         performanceTracker.record(tokenId, ticker, pnl, strategy, false);
     }
 
     /**
      * Logs the closed trade's edge. Pair legs are skipped: a single leg's result is meaningless
-     * on its own, so GabagoolService logs each pair as one trade when it settles.
+     * on its own, so GabagoolService logs each pair as one trade when it settles. Simulated
+     * strategies are skipped too, so fake fills can't look like an edge or unlock the live gate.
      */
     private void recordEdge(String strategy, String tokenId, int qty, double paid, double received, boolean isLong) {
-        if (edgeTracker == null || qty <= 0) return;
+        if (edgeTracker == null || qty <= 0 || isSimulated(strategy)) return;
         if (strategy != null && GabagoolService.PAIR_STRATEGIES.contains(strategy)) return;
         // BTC fair-value fills are logged per fill (maker vs taker) by BtcFairValueStrategy.
         if (BtcFairValueStrategy.POSITION_TAG.equals(strategy)) return;
@@ -229,7 +231,7 @@ public class PositionService {
 
     /** Realised P&L of real (non-simulated) strategies. */
     public double getTotalProfit() { return totalProfit; }
-    /** Realised P&L of simulated MM fills, shown apart on the dashboard. */
+    /** Realised P&L of simulated MM fills, kept out of every real total and not shown. */
     public double getSimulatedProfit() { return simulatedProfit; }
     public double getGrossWins() { return grossWins; }
     public double getGrossLosses() { return grossLosses; }
