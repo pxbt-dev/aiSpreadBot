@@ -286,22 +286,6 @@
 
         <!-- ─── Strategy Strip ────────────────────────────────────────────────── -->
         <div class="strategy-strip">
-            <div class="strat-card" id="strat-gabagool">
-                <div class="strat-accent" style="background:var(--teal)"></div>
-                <div class="strat-body">
-                    <div class="strat-header">
-                        <span class="strat-icon">⚖️</span>
-                        <span class="strat-name">GABAGOOL</span>
-                        <span class="strat-status idle" id="strat-status-gabagool">SCANNING</span>
-                    </div>
-                    <div class="strat-desc">Pure YES+NO arb — buys both legs when combined &lt;$0.97, profit locked regardless of outcome</div>
-                    <div class="strat-params">
-                        <span>LEG <strong>&lt;$0.48</strong></span>
-                        <span>SIZE <strong>4% BKR</strong></span>
-                        <span>SCAN <strong>5 min</strong></span>
-                    </div>
-                </div>
-            </div>
             <div class="strat-card" id="strat-weather">
                 <div class="strat-accent" style="background:var(--accent)"></div>
                 <div class="strat-body">
@@ -315,22 +299,6 @@
                         <span>EV <strong>&gt;0%</strong></span>
                         <span>CV <strong>&lt;0.30</strong></span>
                         <span>SIZE <strong>Kelly×0.5</strong></span>
-                    </div>
-                </div>
-            </div>
-            <div class="strat-card" id="strat-structural">
-                <div class="strat-accent" style="background:var(--purple)"></div>
-                <div class="strat-body">
-                    <div class="strat-header">
-                        <span class="strat-icon">🧠</span>
-                        <span class="strat-name">STRUCTURAL ARB</span>
-                        <span class="strat-status idle" id="strat-status-structural">IDLE</span>
-                    </div>
-                    <div class="strat-desc">Fires on any scanned market where arbSpread &gt;4% — exits when spread closes below 1%</div>
-                    <div class="strat-params">
-                        <span>SPREAD <strong>&gt;4%</strong></span>
-                        <span>SIZE <strong>3% BKR</strong></span>
-                        <span>TICK <strong>15 sec</strong></span>
                     </div>
                 </div>
             </div>
@@ -362,6 +330,6 @@
 
     <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/stomp.js/2.3.3/stomp.min.js"></script>
-    <script src="js/app.js?v=7"></script>
+    <script src="js/app.js?v=8"></script>
 </body>
 </html>
