@@ -89,13 +89,21 @@ public class EdgeTracker {
         if (logPath == null || logPath.isBlank()) return;
         Path p = Path.of(logPath);
         if (!Files.exists(p)) return;
+        int hidden = 0;
+        List<EdgeTrade> loaded = new ArrayList<>();
         try {
             for (String line : Files.readAllLines(p, StandardCharsets.UTF_8)) {
                 if (line.isBlank()) continue;
-                try { trades.add(mapper.readValue(line, EdgeTrade.class)); }
+                try {
+                    EdgeTrade t = mapper.readValue(line, EdgeTrade.class);
+                    // Old simulated MM fills stay in the file but are never counted.
+                    if (PositionService.isSimulated(t.strategy())) hidden++;
+                    else loaded.add(t);
+                }
                 catch (IOException e) { log.warn("[Edge] Skipping bad log line: {}", e.getMessage()); }
             }
-            log.info("📈 [Edge] Loaded {} past trades from {}", trades.size(), logPath);
+            trades.addAll(loaded);
+            log.info("📈 [Edge] Loaded {} past trades from {} ({} simulated ones ignored)", loaded.size(), logPath, hidden);
         } catch (IOException e) {
             log.warn("[Edge] Could not read {}: {}", logPath, e.getMessage());
         }

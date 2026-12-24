@@ -46,11 +46,6 @@
                         <span id="val-gross-losses-hdr" class="hero-sub-neg">-$0.00</span>
                     </div>
                 </div>
-                <div class="hero-sep"></div>
-                <div class="hero-stat" title="Simulated market-making paper fills (mid ± 0.001). They can't lose, so they're kept out of bankroll, net gain and the kill switch.">
-                    <div class="hero-val" id="val-mm-sim-hdr" style="opacity:.55">+$0.00</div>
-                    <div class="hero-label">MM SIM (NOT REAL)</div>
-                </div>
             </div>
 
             <!-- Right: market intelligence + mode badges -->
@@ -262,7 +257,6 @@
             <div class="table-container" id="container-edge" style="display:none;">
                 <div class="arb-summary" id="edge-summary">
                     <span class="arb-stat"><span class="arb-label">LIVE GATE</span><span id="edge-gate-rule">--</span></span>
-                    <span class="arb-stat"><span class="arb-label">MARKET MAKING</span><span id="edge-gate-status">--</span></span>
                 </div>
                 <table id="edge-table">
                     <thead><tr>
@@ -337,22 +331,6 @@
                         <span>SPREAD <strong>&gt;4%</strong></span>
                         <span>SIZE <strong>3% BKR</strong></span>
                         <span>TICK <strong>15 sec</strong></span>
-                    </div>
-                </div>
-            </div>
-            <div class="strat-card" id="strat-mm">
-                <div class="strat-accent" style="background:var(--green)"></div>
-                <div class="strat-body">
-                    <div class="strat-header">
-                        <span class="strat-icon">📊</span>
-                        <span class="strat-name">MARKET MAKING</span>
-                        <span class="strat-status idle" id="strat-status-mm">RUNNING</span>
-                    </div>
-                    <div class="strat-desc">Inventory-aware bid/ask around midpoint — flattens when &gt;2 contracts, Solar-adjusted spread</div>
-                    <div class="strat-params">
-                        <span>SPREAD <strong>Solar×0.04</strong></span>
-                        <span>SL <strong>-8%</strong></span>
-                        <span>TP <strong>+30%</strong></span>
                     </div>
                 </div>
             </div>
