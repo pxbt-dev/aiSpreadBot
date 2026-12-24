@@ -145,8 +145,9 @@ public class MarketScannerService {
         Flux<Map<String, Object>> marketFlux = Flux.merge(
                 polymarketService.fetchActiveMarkets().flatMapMany(Flux::fromIterable),
                 // Only the weather markets our signal can price, so the rest don't cost a Claude check each
-                polymarketService.fetchWeatherMarkets().flatMapMany(Flux::fromIterable)
-                    .filter(m -> fitsNoaaSignal(String.valueOf(m.getOrDefault("question", ""))))
+                !weatherArbEnabled ? Flux.<Map<String, Object>>empty()
+                    : polymarketService.fetchWeatherMarkets().flatMapMany(Flux::fromIterable)
+                        .filter(m -> fitsNoaaSignal(String.valueOf(m.getOrDefault("question", ""))))
             )
             .distinct(m -> {
                 String[] ids = parseClobTokenIds(m.getOrDefault("clobTokenIds", null));
@@ -181,7 +182,8 @@ public class MarketScannerService {
 
                 // For keyword matches, ask Claude to confirm it's a genuine meteorological market.
                 // Non-keyword markets skip Claude (they're never treated as weather anyway).
-                Mono<Boolean> weatherCheck = keywordMatch
+                // With weather arb off the keyword match is enough to leave the market out.
+                Mono<Boolean> weatherCheck = !weatherArbEnabled ? Mono.just(keywordMatch) : keywordMatch
                     ? claudeAnalysisService.isWeatherMarket(question)
                     : Mono.just(false);
 
@@ -242,7 +244,7 @@ public class MarketScannerService {
                 });
             })
             .collectList()
-            .map(MarketScannerService::selectCandidates)
+            .map(all -> selectCandidates(all, weatherArbEnabled))
             .subscribe(markets -> {
                 long weatherCount = markets.stream().filter(ScannedMarket::isWeather).count();
                 log.info("🔍 Scanner top-10 candidates: {} total, {} weather", markets.size(), weatherCount);
@@ -275,7 +277,7 @@ public class MarketScannerService {
                 activeMarkets.forEach(m -> log.info("  → [{}] mid={} — {}",
                     m.isWeather() ? "WEATHER/ARB" : "MM", String.format("%.3f", m.mid()), m.question()));
 
-                if (weatherCount == 0) {
+                if (weatherArbEnabled && weatherCount == 0) {
                     log.warn("⚠️ No weather market fits the NOAA signal (NYC rain) — weather arb idle until next scan");
                 }
 
@@ -287,6 +289,9 @@ public class MarketScannerService {
             }, e -> log.error("Market scan failed: {}", e.getMessage()));
     }
 
+    @org.springframework.beans.factory.annotation.Value("${weather.enabled:false}")
+    boolean weatherArbEnabled = false;
+
     /** Non-weather candidates kept for market making. */
     static final int MM_SLOTS = 10;
 
@@ -294,14 +299,16 @@ public class MarketScannerService {
      * Top {@link #MM_SLOTS} non-weather markets by score, plus the best weather market the NOAA
      * signal can price, in a slot of its own. Before Dec 16 weather competed with everything on
      * liquidity and never made the top 10, so the weather strategy never got a market.
+     * With {@code includeWeather} false (weather arb switched off) that slot is left out.
      */
-    static List<ScannedMarket> selectCandidates(List<ScannedMarket> all) {
+    static List<ScannedMarket> selectCandidates(List<ScannedMarket> all, boolean includeWeather) {
         java.util.Comparator<ScannedMarket> byScore = (a, b) -> Double.compare(b.score(), a.score());
         List<ScannedMarket> out = new ArrayList<>(all.stream()
             .filter(m -> !m.isWeather())
             .sorted(byScore)
             .limit(MM_SLOTS)
             .toList());
+        if (!includeWeather) return out;
         all.stream()
             .filter(ScannedMarket::isWeather)
             .filter(m -> fitsNoaaSignal(m.question()))

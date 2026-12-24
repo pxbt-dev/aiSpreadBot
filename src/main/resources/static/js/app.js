@@ -359,21 +359,15 @@ function handleEvent(event) {
     if (event.type === 'WEATHER_ARB') {
         const gapEl = document.getElementById('val-weather');
         if (gapEl && event.data != null) gapEl.innerText = '+' + event.data + 'pt';
-        flashStratStatus('strat-status-structural', 'FIRED');
     }
     // Gabagool events
     if (event.type === 'GABAGOOL_ENTRY') {
         triggerNodePulse('WEATHER_ARB');
         const gapEl = document.getElementById('val-weather');
         if (gapEl && event.data != null) gapEl.innerText = '+' + event.data + 'pt';
-        flashStratStatus('strat-status-gabagool', 'ENTERED');
     }
     if (event.type === 'GABAGOOL_SETTLE') {
         triggerNodePulse('SPREAD');
-        flashStratStatus('strat-status-gabagool', 'SETTLED');
-    }
-    if (event.type === 'TRADE' || event.type === 'AUDIT_PASS') {
-        flashStratStatus('strat-status-weather', 'FIRED');
     }
     if (event.type === 'SCAN_INSIGHT') {
         const msg = event.message || '';
@@ -385,19 +379,6 @@ function handleEvent(event) {
         }
         triggerNodePulse('SCAN_INSIGHT');
     }
-}
-
-function flashStratStatus(id, label) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const prev = el.innerText;
-    const prevClass = el.className;
-    el.innerText = label;
-    el.className = 'strat-status fired';
-    setTimeout(() => {
-        el.innerText = prev;
-        el.className = prevClass;
-    }, 3000);
 }
 
 /* ─── Export helpers ──────────────────────────────────────────────────────── */

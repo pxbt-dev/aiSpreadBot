@@ -42,9 +42,20 @@ performance:
 market-making:
   simulator-enabled: false
 
-# Weather arb sizing (LiveTradingEngine): fractional Kelly on ask + fee, shrunk by (1 − signal CV).
+# YES+NO pair arbs. Off: they need both sides to cost under $1 after fees, and on a single binary
+# market the two asks add up to about $1 plus the spread, so neither ever found a trade.
+# NegRiskArbService (neg-risk-arb below) is the version of this idea that does find locks.
+gabagool:
+  enabled: false
+structural-arb:
+  enabled: false
+
+# Weather arb (LiveTradingEngine). Off: in the Dec 2026 backtest NOAA rain forecasts had no edge over
+# market prices since October, and the markets are tiny.
+# Weather arb sizing: fractional Kelly on ask + fee, shrunk by (1 − signal CV).
 # kelly-fraction is clamped to 0.5 (half Kelly) in code; the caps below bind on a small bankroll.
 weather:
+  enabled: false
   kelly-fraction: 0.5
   max-bankroll-pct: 0.10
   max-order-usd: 2.0

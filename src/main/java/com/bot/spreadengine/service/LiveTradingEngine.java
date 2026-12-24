@@ -152,6 +152,9 @@ public class LiveTradingEngine {
         return Math.sqrt(variance) / mean;
     }
 
+    /** Off by default: see {@code weather.enabled} in application.yml. */
+    @Value("${weather.enabled:false}") boolean weatherArbEnabled = false;
+    @Value("${structural-arb.enabled:false}") boolean structuralArbEnabled = false;
     @Value("${weather.kelly-fraction:0.5}") double weatherKellyFraction;
     @Value("${weather.max-bankroll-pct:0.10}") double weatherMaxBankrollPct;
     @Value("${weather.max-order-usd:2.0}") double weatherMaxOrderUsd;
@@ -172,6 +175,7 @@ public class LiveTradingEngine {
 
     @Scheduled(fixedRate = 5000)
     public void executeWeatherArb() {
+        if (!weatherArbEnabled) return;
         MarketScannerService.ScannedMarket market = marketScanner.getSecondaryMarket();
         if (market == null) {
             log.debug("⛅ No weather market available — scanner found none in top 200");
@@ -339,6 +343,7 @@ public class LiveTradingEngine {
      */
     @Scheduled(fixedRate = 15000)
     public void executePureArb() {
+        if (!structuralArbEnabled) return;
         if (riskManagementService.isKillSwitchActive()) return;
         List<MarketScannerService.ScannedMarket> markets = marketScanner.getActiveMarkets().stream()
             .filter(m -> m.noTokenId() != null && !m.noTokenId().isEmpty())
@@ -371,6 +376,7 @@ public class LiveTradingEngine {
         private String timestamp = java.time.LocalTime.now().toString();
     }
 
+    public boolean isWeatherArbEnabled() { return weatherArbEnabled; }
     public double getCurrentConfidence() { return currentConfidence; }
     public String getCurrentAuditNote() { return currentAuditNote; }
     public double getSentimentScore() { return sentimentScore; }

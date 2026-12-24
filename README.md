@@ -6,9 +6,13 @@ A prediction market trading bot for [Polymarket](https://polymarket.com) that co
 
 ## What it does
 
-The bot runs continuously and executes two strategies in parallel:
+The bot runs continuously. Its strategies:
 
-### 1. Weather Arbitrage (primary)
+### 1. Weather Arbitrage (switched off)
+Off since December 2026 (`weather.enabled: false`): a backtest found no recent edge in NOAA rain
+forecasts. The YES+NO pair arbs (`gabagool.enabled`, `structural-arb.enabled`) are off too, because
+two asks on one market almost never add up to less than $1. When weather arb is on:
+
 Every 5 seconds, the bot:
 1. Fetches real-world precipitation probability from NOAA's gridpoint forecast API
 2. Compares it against the Polymarket implied probability for weather-related markets
