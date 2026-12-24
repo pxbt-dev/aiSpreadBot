@@ -369,9 +369,6 @@ function handleEvent(event) {
     if (event.type === 'GABAGOOL_SETTLE') {
         triggerNodePulse('SPREAD');
     }
-    if (event.type === 'TRADE' || event.type === 'AUDIT_PASS') {
-        flashStratStatus('strat-status-weather', 'FIRED');
-    }
     if (event.type === 'SCAN_INSIGHT') {
         const msg = event.message || '';
         const flag = msg.startsWith('GREEN') ? 'GREEN' : msg.startsWith('RED') ? 'RED' : 'YELLOW';
@@ -382,19 +379,6 @@ function handleEvent(event) {
         }
         triggerNodePulse('SCAN_INSIGHT');
     }
-}
-
-function flashStratStatus(id, label) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const prev = el.innerText;
-    const prevClass = el.className;
-    el.innerText = label;
-    el.className = 'strat-status fired';
-    setTimeout(() => {
-        el.innerText = prev;
-        el.className = prevClass;
-    }, 3000);
 }
 
 /* ─── Export helpers ──────────────────────────────────────────────────────── */

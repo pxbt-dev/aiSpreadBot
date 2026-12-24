@@ -179,11 +179,14 @@ public class DiagnosticsController {
             d.put("confidenceFormula", "WEKA(80%) + gapBonus(20%) — sentiment removed, weather is physics not narrative");
 
             // Verdict
-            boolean wouldTrade = secondary != null && gap >= 0.16 && confidence > 0.6
+            boolean enabled = liveTradingEngine.isWeatherArbEnabled();
+            d.put("weatherArbEnabled", enabled);
+            boolean wouldTrade = enabled && secondary != null && gap >= 0.16 && confidence > 0.6
                 && !positionService.isKillSwitchActive();
             d.put("WOULD_TRADE", wouldTrade);
             if (!wouldTrade) {
                 List<String> blockers = new ArrayList<>();
+                if (!enabled) blockers.add("Weather arb is switched off (weather.enabled=false)");
                 if (secondary == null) blockers.add("No secondary market found by scanner");
                 if (gap < 0.16) blockers.add(String.format("Gap %.1f%% < 16%% threshold", gap * 100));
                 if (confidence <= 0.6) blockers.add(String.format("Confidence %.0f%% <= 60%% threshold — WEKA score too low or gap bonus insufficient", confidence * 100));

@@ -92,6 +92,11 @@ public class SimulationEngine {
      */
     @org.springframework.beans.factory.annotation.Value("${market-making.simulator-enabled:false}")
     boolean mmSimulatorEnabled = false;
+
+    @org.springframework.beans.factory.annotation.Value("${weather.enabled:false}")
+    boolean weatherArbEnabled = false;
+    @org.springframework.beans.factory.annotation.Value("${structural-arb.enabled:false}")
+    boolean structuralArbEnabled = false;
     private long lastGateWarnMs = 0;
 
     @Autowired(required = false)
@@ -369,6 +374,7 @@ public class SimulationEngine {
 
     @Scheduled(fixedRate = 12000)
     public void simulateWeatherArb() {
+        if (!weatherArbEnabled && !structuralArbEnabled) return; // no arb scan to report
         // Show real arb spread data from scanner when available; fall back to sim noise
         List<MarketScannerService.ScannedMarket> scanned = marketScanner.getActiveMarkets();
         MarketScannerService.ScannedMarket bestArb = scanned.stream()

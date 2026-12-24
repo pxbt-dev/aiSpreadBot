@@ -20,7 +20,7 @@ class MarketScannerSelectionTest {
         for (int i = 0; i < 12; i++) all.add(m("Election " + i, 50_000 + i * 10_000, false));
         all.add(m("Will it rain in NYC on Dec 18?", 800, true));
 
-        List<MarketScannerService.ScannedMarket> picked = MarketScannerService.selectCandidates(all);
+        List<MarketScannerService.ScannedMarket> picked = MarketScannerService.selectCandidates(all, true);
         assertEquals(MarketScannerService.MM_SLOTS + 1, picked.size());
         assertEquals(1, picked.stream().filter(MarketScannerService.ScannedMarket::isWeather).count());
         assertEquals(160_000, picked.get(0).score(), 1e-9, "MM candidates still sorted by score");
@@ -32,9 +32,18 @@ class MarketScannerSelectionTest {
             m("Election", 100_000, false),
             m("Highest temperature in NYC on December 18?", 50_000, true),
             m("Will 2026 be the hottest year on record?", 40_000, true));
-        List<MarketScannerService.ScannedMarket> picked = MarketScannerService.selectCandidates(all);
+        List<MarketScannerService.ScannedMarket> picked = MarketScannerService.selectCandidates(all, true);
         assertEquals(1, picked.size());
         assertFalse(picked.get(0).isWeather());
+    }
+
+    @Test
+    void noWeatherSlotWhenWeatherArbIsOff() {
+        List<MarketScannerService.ScannedMarket> all = List.of(
+            m("Election", 100_000, false),
+            m("Will it rain in NYC on Dec 18?", 800, true));
+        List<MarketScannerService.ScannedMarket> picked = MarketScannerService.selectCandidates(all, false);
+        assertEquals(List.of("Election"), picked.stream().map(MarketScannerService.ScannedMarket::question).toList());
     }
 
     @Test

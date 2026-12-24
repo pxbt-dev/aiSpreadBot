@@ -3,6 +3,7 @@ package com.bot.spreadengine.service;
 import com.bot.spreadengine.model.SpreadEvent;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -75,6 +76,9 @@ public class GabagoolService {
         this.feeModel            = feeModel;
     }
 
+    /** Off by default: see {@code gabagool.enabled} in application.yml. Open pairs still settle. */
+    @Value("${gabagool.enabled:false}") boolean enabled = false;
+
     // ─── State ─────────────────────────────────────────────────────────────────
 
     /** A matched YES+NO pair with equal share counts on both legs. */
@@ -108,6 +112,7 @@ public class GabagoolService {
     /** Scans Gamma for short-duration binary markets and checks each one's order books. */
     @Scheduled(fixedRate = 300_000)
     public void scanForArbPairs() {
+        if (!enabled) return;
         if (riskManagementService.isKillSwitchActive()) return;
 
         log.info("🔍 [Gabagool] Scanning short-duration markets for pair arbs...");
