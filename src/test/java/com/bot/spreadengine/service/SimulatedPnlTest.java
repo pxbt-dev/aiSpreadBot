@@ -34,7 +34,7 @@ class SimulatedPnlTest {
 
     @Test
     void simGainsCannotHoldOffTheKillSwitch() {
-        PositionService p = new PositionService();
+        PositionService p = new PositionService(16.69);
         for (int i = 0; i < 100; i++) {
             p.addTrade("M", "MM", "BUY", 5, 0.40);
             p.addTrade("M", "MM", "SELL", 5, 0.50);           // +$50 of fake MM profit

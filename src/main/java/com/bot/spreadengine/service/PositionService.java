@@ -14,16 +14,30 @@ public class PositionService {
 
     private final Map<String, Position> openPositions = new ConcurrentHashMap<>();
     private final java.util.List<TradeRecord> tradeHistory = java.util.Collections.synchronizedList(new java.util.ArrayList<>());
-    public static final double INITIAL_BANKROLL = 16.69;
+    /**
+     * Paper starting cash; every deploy starts here again. At the 2% per-trade cap (risk.max-risk-per-trade-pct)
+     * it allows $5 an order, enough for Polymarket's 5-share minimum at any price. Not a real wallet balance:
+     * set it to one before ever trading live, because order sizes and the kill switch are based on it.
+     */
+    public static final double INITIAL_BANKROLL = 250.00;
     // Kill switch trips when bankroll drops 40% below starting value
     public static final double KILL_SWITCH_DRAWDOWN_PCT = 0.40;
 
-    private double bankroll = INITIAL_BANKROLL;
+    private final double startingBankroll;
+    private double bankroll;
     private double totalProfit = 0.0;
     private double grossWins = 0.0;
     private double grossLosses = 0.0;
     private double totalVolume = 0.0;
     private int totalTrades = 0;
+
+    public PositionService() { this(INITIAL_BANKROLL); }
+
+    /** For tests that need another bankroll size. */
+    PositionService(double startingBankroll) {
+        this.startingBankroll = startingBankroll;
+        this.bankroll = startingBankroll;
+    }
 
     /**
      * Strategies whose fills are simulated (MM paper fills at mid ± 0.001, which can't lose).
@@ -257,7 +271,7 @@ public class PositionService {
     }
 
     public boolean isKillSwitchActive() {
-        return getEquity() < INITIAL_BANKROLL * (1.0 - KILL_SWITCH_DRAWDOWN_PCT);
+        return getEquity() < startingBankroll * (1.0 - KILL_SWITCH_DRAWDOWN_PCT);
     }
 
     public Map<String, Position> getPositionMap() { return openPositions; }
@@ -270,7 +284,7 @@ public class PositionService {
         this.grossLosses = 0.0;
         this.totalVolume = 0.0;
         this.totalTrades = 0;
-        this.bankroll = INITIAL_BANKROLL;
+        this.bankroll = startingBankroll;
         log.info("🧹 Session Reset: Clean Slate Initialized.");
     }
 }
