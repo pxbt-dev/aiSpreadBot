@@ -1,5 +1,7 @@
 package com.bot.spreadengine.service;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -24,8 +26,15 @@ import java.util.Map;
  *   <li>Events with a closed outcome whose result isn't a clean 0/1, or that already resolved YES.</li>
  * </ul>
  * Outcomes that already closed at NO can never win, so they are left out of the basket.
+ *
+ * <p>{@code endsAt} is the latest end date Gamma gives for the event or any open outcome, i.e. when
+ * the basket should pay out; null when there is none.
  */
-public record NegRiskEvent(String id, String title, String slug, List<Leg> legs, String skipReason) {
+public record NegRiskEvent(String id, String title, String slug, List<Leg> legs, String skipReason, Instant endsAt) {
+
+    private NegRiskEvent(String id, String title, String slug, List<Leg> legs, String skipReason) {
+        this(id, title, slug, legs, skipReason, null);
+    }
 
     /** One open outcome: its YES/NO tokens, Gamma's (possibly stale) top of book, fee and min size. */
     public record Leg(String marketId, String label, String yesTokenId, String noTokenId,
@@ -72,6 +81,7 @@ public record NegRiskEvent(String id, String title, String slug, List<Leg> legs,
             return new NegRiskEvent(id, title, slug, legs, "no markets");
         }
 
+        Instant endsAt = instant(event.get("endDate"));
         for (Object o : markets) {
             if (!(o instanceof Map<?, ?> raw)) continue;
             Map<String, Object> m = (Map<String, Object>) raw;
@@ -104,6 +114,8 @@ public record NegRiskEvent(String id, String title, String slug, List<Leg> legs,
             if (ids[0].isEmpty() || ids[1].isEmpty()) {
                 return new NegRiskEvent(id, title, slug, List.of(), "outcome missing token ids: " + label);
             }
+            Instant legEnd = instant(m.get("endDate"));
+            if (legEnd != null && (endsAt == null || legEnd.isAfter(endsAt))) endsAt = legEnd;
             double minSize = num(m.get("orderMinSize"));
             legs.add(new Leg(str(m.get("id")), label, ids[0], ids[1],
                 num(m.get("bestBid")), num(m.get("bestAsk")), feeRate(m, fallbackRate),
@@ -111,7 +123,7 @@ public record NegRiskEvent(String id, String title, String slug, List<Leg> legs,
         }
 
         if (legs.size() < 2) return new NegRiskEvent(id, title, slug, legs, "fewer than 2 open outcomes");
-        return new NegRiskEvent(id, title, slug, List.copyOf(legs), null);
+        return new NegRiskEvent(id, title, slug, List.copyOf(legs), null, endsAt);
     }
 
     /**
@@ -155,6 +167,11 @@ public record NegRiskEvent(String id, String title, String slug, List<Leg> legs,
     static double num(Object v) {
         if (v == null) return 0;
         try { return Double.parseDouble(v.toString()); } catch (NumberFormatException e) { return 0; }
+    }
+
+    private static Instant instant(Object v) {
+        if (v == null) return null;
+        try { return Instant.parse(v.toString()); } catch (DateTimeParseException e) { return null; }
     }
 
     private static String str(Object v) { return v == null ? "" : v.toString(); }

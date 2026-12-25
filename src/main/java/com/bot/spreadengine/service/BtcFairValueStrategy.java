@@ -86,7 +86,7 @@ public class BtcFairValueStrategy {
     private final FeeModel feeModel;
     private final SimpMessagingTemplate messaging;
 
-    @Value("${btc-fv.enabled:true}") boolean enabled;
+    @Value("${btc-fv.enabled:false}") boolean enabled;
     @Value("${btc-fv.periods:5,15}") String periods;
     @Value("${btc-fv.twap-window-seconds:60}") double twapWindowSeconds;
     @Value("${btc-fv.half-spread:0.02}") double halfSpread;

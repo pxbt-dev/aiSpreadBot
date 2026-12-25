@@ -39,6 +39,7 @@ public class BtcPriceFeed {
     private final AtomicBoolean polling = new AtomicBoolean(false);
     private final CcxtPriceFeed ccxt; // null in tests that don't need it
     private volatile String lastError = null;
+    @Value("${btc-feed.enabled:true}") boolean enabled = true;
 
     public BtcPriceFeed(WebClient.Builder builder, String sources) {
         this(builder, sources, null);
@@ -55,7 +56,7 @@ public class BtcPriceFeed {
 
     @Scheduled(fixedRate = 1000)
     public void poll() {
-        if (sources.isEmpty() || !polling.compareAndSet(false, true)) return;
+        if (!enabled || sources.isEmpty() || !polling.compareAndSet(false, true)) return;
         fetchFrom(0)
             .timeout(Duration.ofSeconds(3))
             .doFinally(s -> polling.set(false))

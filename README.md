@@ -27,7 +27,17 @@ Every 2 seconds, the bot posts bid/ask quotes on liquid non-weather markets with
 - Adjusted by Wyckoff market phase (accumulation/distribution)
 - Adjusted by solar geomagnetic activity (AP index), which acts as a systemic volatility multiplier
 
-### BTC Up/Down fair-price quoting (paper only)
+### Basket scanner (paper only)
+`NegRiskArbService` looks for multi-outcome events where buying every outcome costs less than the
+guaranteed payout after fees. It lists all open events every 30 minutes and re-checks the known
+baskets every 2 minutes. It buys only baskets that pay out within `neg-risk-arb.max-payout-days` (90).
+
+Every deal it sees is appended to `data/neg-risk-deals.jsonl`, bought or not, also while the
+kill switch is on. `GET /api/neg-risk-arb/deals` lists them with what each was worth.
+
+### BTC Up/Down fair-price quoting (paper only, switched off)
+Switched off with `btc-fv.enabled: false`, which also stops its price feeds.
+
 `BtcFairValueStrategy` trades Polymarket's 5-minute and 15-minute "Bitcoin Up or Down" markets
 (slugs `btc-updown-5m-<start>` / `btc-updown-15m-<start>`, found by computing the slug for the
 current window). Every second it:

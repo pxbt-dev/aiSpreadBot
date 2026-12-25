@@ -2,6 +2,8 @@ package com.bot.spreadengine.service;
 
 import org.junit.jupiter.api.Test;
 
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -32,6 +34,7 @@ class NegRiskEventTest {
         e.put("title", "Who wins?");
         e.put("negRisk", true);
         e.put("closed", false);
+        e.put("endDate", Instant.now().plus(10, ChronoUnit.DAYS).toString());
         e.put("markets", new ArrayList<>(List.of(markets)));
         return e;
     }
@@ -102,5 +105,21 @@ class NegRiskEventTest {
         assertEquals(1.0, NegRiskEvent.yesOutcomePrice("[\"1\", \"0\"]"), 1e-12);
         assertEquals(0.25, NegRiskEvent.yesOutcomePrice(List.of("0.25", "0.75")), 1e-12);
         assertEquals(-1, NegRiskEvent.yesOutcomePrice(null), 1e-12);
+    }
+
+    @Test
+    void paysOutWhenTheLastOpenOutcomeEnds() {
+        Map<String, Object> a = market("a", "A", 0.4, 0.5);
+        a.put("endDate", "2027-07-01T00:00:00Z");
+        Map<String, Object> e = event(a, market("b", "B", 0.4, 0.5));
+        e.put("endDate", "2028-01-01T04:59:00Z");
+        assertEquals(Instant.parse("2028-01-01T04:59:00Z"), NegRiskEvent.parse(e, 0.05).endsAt());
+
+        a.put("endDate", "2028-03-01T00:00:00Z");
+        assertEquals(Instant.parse("2028-03-01T00:00:00Z"), NegRiskEvent.parse(e, 0.05).endsAt());
+
+        e.remove("endDate");
+        a.put("endDate", "soon");
+        assertNull(NegRiskEvent.parse(e, 0.05).endsAt());
     }
 }
