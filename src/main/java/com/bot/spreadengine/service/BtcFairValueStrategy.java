@@ -93,7 +93,7 @@ public class BtcFairValueStrategy {
     @Value("${btc-fv.take-buffer:0.01}") double takeBuffer;
     @Value("${btc-fv.kelly-fraction:0.25}") double kellyFraction;
     @Value("${btc-fv.max-order-usd:5.0}") double maxOrderUsd;
-    @Value("${btc-fv.max-window-exposure-pct:0.25}") double maxWindowExposurePct;
+    @Value("${btc-fv.max-window-exposure-pct:0.05}") double maxWindowExposurePct;
     @Value("${btc-fv.stop-quoting-seconds:15}") long stopQuotingSeconds;
     @Value("${btc-fv.vol-lookback-minutes:30}") long volLookbackMinutes;
     @Value("${btc-fv.vol-min-samples:120}") int volMinSamples;
