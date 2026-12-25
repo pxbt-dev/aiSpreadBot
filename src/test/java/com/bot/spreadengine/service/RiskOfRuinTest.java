@@ -68,7 +68,7 @@ class RiskOfRuinTest {
             edge.recordClose("TEST", "tok", 5, 0.50, win ? 1.0 : 0.0, Double.NaN);
         }
         for (int i = 0; i < 3; i++) edge.recordClose("FEW", "tok", 5, 0.50, 1.0, Double.NaN);
-        PositionService positions = new PositionService();
+        PositionService positions = new PositionService(16.69);
         RiskOfRuinService svc = new RiskOfRuinService(edge, positions);
         svc.sims = 2000;
 

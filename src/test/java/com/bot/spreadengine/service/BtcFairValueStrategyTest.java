@@ -17,6 +17,8 @@ import java.util.Map;
 class BtcFairValueStrategyTest {
 
     private static final double EPS = 1e-9;
+    /** Small enough that the exposure and risk caps bind on a single 5-share order. */
+    private static final double SMALL_BANKROLL = 16.69;
 
     private PositionService positions;
     private EdgeTracker edge;
@@ -27,11 +29,23 @@ class BtcFairValueStrategyTest {
 
     @BeforeEach
     void setUp() {
-        positions = new PositionService();
+        positions = new PositionService(SMALL_BANKROLL);
         edge = new EdgeTracker(100, 2.0, "");
         positions.setEdgeTracker(edge);
-        strategy = new BtcFairValueStrategy(
-            new BtcPriceFeed(WebClient.builder(), ""), polymarket = mock(PolymarketService.class), positions, edge,
+        polymarket = mock(PolymarketService.class);
+        strategy = strategyOn(positions);
+
+        now = Instant.parse("2026-12-06T00:01:00Z");
+        Instant start = Instant.parse("2026-12-06T00:00:00Z");
+        w = new BtcFairValueStrategy.Window(new BtcUpDownMarket("btc-updown-5m-x", 5, start, start.plusSeconds(300),
+            "UP", "DOWN", 0.01, 5));
+        w.strike = 100_000;
+        w.strikeSource = "coinbase";
+    }
+
+    private BtcFairValueStrategy strategyOn(PositionService positions) {
+        BtcFairValueStrategy strategy = new BtcFairValueStrategy(
+            new BtcPriceFeed(WebClient.builder(), ""), polymarket, positions, edge,
             new PerformanceTracker(), new FeeModel(), mock(SimpMessagingTemplate.class));
         strategy.halfSpread = 0.02;
         strategy.takeBuffer = 0.01;
@@ -44,13 +58,7 @@ class BtcFairValueStrategyTest {
         strategy.minBuyPrice = 0.03;
         strategy.maxTotalExposurePct = 0.40;
         strategy.maxMarketGap = 0; // off unless a test turns it on
-
-        now = Instant.parse("2026-12-06T00:01:00Z");
-        Instant start = Instant.parse("2026-12-06T00:00:00Z");
-        w = new BtcFairValueStrategy.Window(new BtcUpDownMarket("btc-updown-5m-x", 5, start, start.plusSeconds(300),
-            "UP", "DOWN", 0.01, 5));
-        w.strike = 100_000;
-        w.strikeSource = "coinbase";
+        return strategy;
     }
 
     private static OrderBookTop book(double bid, double ask) {
@@ -83,7 +91,7 @@ class BtcFairValueStrategyTest {
         assertEquals(5, f.qty());
         assertEquals(0.53, f.price(), EPS);
         assertEquals(0.0, f.fee(), EPS, "makers pay no fee");
-        assertEquals(PositionService.INITIAL_BANKROLL - 2.65, positions.getBankroll(), 1e-9);
+        assertEquals(SMALL_BANKROLL - 2.65, positions.getBankroll(), 1e-9);
 
         strategy.settle(w, true);
         assertTrue(w.settled);
@@ -91,7 +99,7 @@ class BtcFairValueStrategyTest {
         assertEquals(0.47, edge.getTrades().get(0).edge(), EPS);
         assertEquals(0, edge.edgeStats(BtcFairValueStrategy.POSITION_TAG).n(), "no double count via PositionService");
         assertTrue(positions.getPositions().isEmpty(), "position redeemed");
-        assertEquals(PositionService.INITIAL_BANKROLL - 2.65 + 5.0, positions.getBankroll(), 1e-9);
+        assertEquals(SMALL_BANKROLL - 2.65 + 5.0, positions.getBankroll(), 1e-9);
 
         strategy.settle(w, true); // idempotent
         assertEquals(1, edge.getTrades().size());
@@ -171,10 +179,10 @@ class BtcFairValueStrategyTest {
     @Test
     void killSwitchCountsOpenPositionsAtTheirMark() {
         // Spend 60% of cash on a position that is still worth what we paid: no real loss
-        int qty = (int) Math.floor(PositionService.INITIAL_BANKROLL * 0.6 / 0.5);
+        int qty = (int) Math.floor(SMALL_BANKROLL * 0.6 / 0.5);
         positions.addTrade("T", "t", "BUY", qty, 0.5, BtcFairValueStrategy.POSITION_TAG);
-        assertTrue(positions.getBankroll() < PositionService.INITIAL_BANKROLL * 0.6);
-        assertEquals(PositionService.INITIAL_BANKROLL, positions.getEquity(), 1e-9);
+        assertTrue(positions.getBankroll() < SMALL_BANKROLL * 0.6);
+        assertEquals(SMALL_BANKROLL, positions.getEquity(), 1e-9);
         assertFalse(positions.isKillSwitchActive());
 
         // The position collapses to near zero: that is a real 60% loss
@@ -261,5 +269,37 @@ class BtcFairValueStrategyTest {
         strategy.maxTotalExposurePct = 1.0;
         strategy.onBook(w, book(0.48, 0.50), 0.60, 0.5, now); // mid 0.49, gap 0.11
         assertEquals(1, w.fills.stream().filter(f -> !f.maker() && f.up()).count());
+    }
+
+    @Test
+    void startingBankrollAffordsTheFiveShareMinimumAtAnyPriceUnderTheTwoPercentCap() {
+        // On $16.69 the 2% cap was $0.33, so 5 shares only fit up to ~0.066, below the 0.10 minimum price:
+        // BTC could never trade. Same caps as application.yml, on the real starting bankroll.
+        PositionService start = new PositionService();
+        BtcFairValueStrategy s = strategyOn(start);
+        s.minBuyPrice = 0.10;
+        s.maxMarketGap = 0.15;
+        s.maxRiskPerTradePct = 0.02;
+        double cap = start.getEquity() * 0.02;
+        for (double fair : new double[]{0.14, 0.30, 0.50, 0.70, 0.86}) {
+            BtcFairValueStrategy.Window win = new BtcFairValueStrategy.Window(w.market);
+            s.onBook(win, book(fair - 0.05, fair + 0.05), fair, 0.5, now);
+            assertTrue(win.bidQty >= 5, "Up bid at fair " + fair);
+            assertTrue(win.askQty >= 5, "Down bid at fair " + fair);
+            assertTrue(win.bidQty * win.resting.bid() <= cap + EPS, "Up order over the 2% cap at fair " + fair);
+            assertTrue(win.askQty * win.resting.downBid() <= cap + EPS, "Down order over the 2% cap at fair " + fair);
+        }
+    }
+
+    @Test
+    void killSwitchTripsFortyPercentBelowTheStartingBankroll() {
+        PositionService p = new PositionService();
+        assertEquals(250.0, p.getBankroll(), EPS);
+        p.addTrade("T", "t", "BUY", 198, 0.5, BtcFairValueStrategy.POSITION_TAG);
+        p.addTrade("T", "t", "SELL", 198, 0.0, BtcFairValueStrategy.POSITION_TAG); // −$99 → $151
+        assertFalse(p.isKillSwitchActive());
+        p.addTrade("T", "t", "BUY", 4, 0.5, BtcFairValueStrategy.POSITION_TAG);
+        p.addTrade("T", "t", "SELL", 4, 0.0, BtcFairValueStrategy.POSITION_TAG);   // −$2 → $149
+        assertTrue(p.isKillSwitchActive());
     }
 }

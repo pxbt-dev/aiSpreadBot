@@ -28,7 +28,7 @@ public class RiskOfRuinService {
     public static final double MAX_ACCEPTABLE_RUIN = 0.05;
     public static final int PLAN_STREAK_CONFIDENCE_PCT = 95;
     static final double[] RISK_LEVELS = {0.01, 0.02, 0.03};
-    static final double[] BANKROLL_GRID = {PositionService.INITIAL_BANKROLL, 25, 50, 100, 150, 250, 500, 1000, 2500};
+    static final double[] BANKROLL_GRID = {25, 50, 100, 150, 250, 500, 1000, 2500};
 
     private final EdgeTracker edgeTracker;
     private final PositionService positions;
