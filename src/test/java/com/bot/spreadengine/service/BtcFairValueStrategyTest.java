@@ -302,4 +302,22 @@ class BtcFairValueStrategyTest {
         p.addTrade("T", "t", "SELL", 4, 0.0, BtcFairValueStrategy.POSITION_TAG);   // −$2 → $149
         assertTrue(p.isKillSwitchActive());
     }
+
+    @Test
+    void stackedOrdersInOneWindowStayUnderFivePercentOfTheBankroll() {
+        // Dec 25: the 2% cap is per order, and quotes refill as the price falls, so 9 orders put $40
+        // into one window in 45 seconds. Uses the window cap from application.yml.
+        var yaml = new org.springframework.beans.factory.config.YamlPropertiesFactoryBean();
+        yaml.setResources(new org.springframework.core.io.ClassPathResource("application.yml"));
+        PositionService start = new PositionService();
+        BtcFairValueStrategy s = strategyOn(start);
+        s.maxRiskPerTradePct = 0.02;
+        s.maxWindowExposurePct = Double.parseDouble(yaml.getObject().getProperty("btc-fv.max-window-exposure-pct"));
+        for (int i = 0; i < 15; i++) {
+            double fair = 0.60 - i * 0.03; // each new ask trades through the bid left by the cycle before
+            s.onBook(w, book(fair - 0.10, fair + 0.005), fair, 0.5, now.plusSeconds(i));
+        }
+        assertTrue(w.fills.size() >= 2, "orders still stack up to the cap");
+        assertTrue(w.cost() <= 0.05 * 250 + EPS, "window cost " + w.cost());
+    }
 }
