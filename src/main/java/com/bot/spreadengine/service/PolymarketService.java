@@ -128,29 +128,69 @@ public class PolymarketService {
     /** One page of open Gamma events, each with its markets inline. */
     public record EventsPage(List<Map<String, Object>> events, String nextCursor) {}
 
+    /** The Gamma event and market fields {@link NegRiskEvent} reads; everything else is dropped while parsing. */
+    private static final java.util.Set<String> EVENT_FIELDS = java.util.Set.of("events", "next_cursor", "markets",
+        "id", "title", "slug", "endDate", "closed", "active", "negRisk", "enableNegRisk", "negRiskAugmented", "negRiskOther",
+        "groupItemTitle", "question", "outcomePrices", "acceptingOrders", "enableOrderBook", "clobTokenIds",
+        "orderMinSize", "bestBid", "bestAsk", "feesEnabled", "feeSchedule");
+    private static final com.fasterxml.jackson.core.filter.TokenFilter EVENT_FILTER =
+        new com.fasterxml.jackson.core.filter.TokenFilter() {
+            @Override
+            public com.fasterxml.jackson.core.filter.TokenFilter includeProperty(String name) {
+                if ("feeSchedule".equals(name)) return INCLUDE_ALL;
+                return EVENT_FIELDS.contains(name) ? this : null;
+            }
+        };
+    private static final com.fasterxml.jackson.databind.ObjectMapper EVENT_MAPPER = new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final int SMALL_PAGE = 5;
+
     /**
-     * Fetches one page of open events from Gamma's keyset endpoint, markets included.
-     * Pass the previous page's {@code nextCursor} (or null for the first page).
+     * Parses a Gamma events response, either {@code {"events":[...],"next_cursor":...}} or a plain list,
+     * keeping only {@link #EVENT_FIELDS}. A page of big events (NBA games have 500+ markets) is up to
+     * 15 MB of JSON, far too much to hold as maps in the container's ~190 MB heap.
      */
     @SuppressWarnings("unchecked")
-    public Mono<EventsPage> fetchOpenEventsPage(String afterCursor, int limit) {
-        String url = GAMMA_BASE_URL + "/events/keyset?closed=false&limit=" + limit
+    static EventsPage parseEventsPage(byte[] json) {
+        try (var parser = new com.fasterxml.jackson.core.filter.FilteringParserDelegate(
+                EVENT_MAPPER.getFactory().createParser(json), EVENT_FILTER,
+                com.fasterxml.jackson.core.filter.TokenFilter.Inclusion.INCLUDE_ALL_AND_PATH, true)) {
+            Object root = EVENT_MAPPER.readValue(parser, Object.class);
+            if (root instanceof List<?> list) return new EventsPage((List<Map<String, Object>>) list, null);
+            Map<String, Object> map = (Map<String, Object>) root;
+            Object next = map.get("next_cursor");
+            return new EventsPage(map.get("events") instanceof List<?> l ? (List<Map<String, Object>>) l : List.of(),
+                next == null ? null : next.toString());
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private Mono<EventsPage> fetchEvents(String pathAndQuery) {
+        return webClient.get().uri(java.net.URI.create(GAMMA_BASE_URL + pathAndQuery)).retrieve()
+                .bodyToMono(byte[].class)
+                .map(PolymarketService::parseEventsPage);
+    }
+
+    /**
+     * Fetches one page of open events ending after {@code endsAfter} from Gamma's keyset endpoint,
+     * markets included. Pass the previous page's {@code nextCursor} (or null for the first page).
+     * A page that fails, for example because it is over the buffer limit, is retried as a smaller
+     * one; if that fails too the error is passed on, so a cut-short listing can't look complete.
+     */
+    public Mono<EventsPage> fetchOpenEventsPage(String afterCursor, int limit, java.time.Instant endsAfter) {
+        String query = "&end_date_min=" + endsAfter.truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
                 + (afterCursor == null || afterCursor.isBlank() ? "" : "&after_cursor=" + java.net.URLEncoder.encode(afterCursor, java.nio.charset.StandardCharsets.UTF_8));
-        return webClient.get()
-                .uri(java.net.URI.create(url))
-                .retrieve()
-                .bodyToMono(Map.class)
-                .map(map -> {
-                    Object events = map.get("events");
-                    Object next = map.get("next_cursor");
-                    return new EventsPage(
-                            events instanceof List ? (List<Map<String, Object>>) events : Collections.<Map<String, Object>>emptyList(),
-                            next == null ? null : next.toString());
-                })
+        return fetchEvents("/events/keyset?closed=false&limit=" + limit + query)
                 .onErrorResume(e -> {
-                    log.warn("Error fetching Gamma events page: {}", e.getMessage());
-                    return Mono.just(new EventsPage(Collections.emptyList(), null));
+                    log.warn("Error fetching Gamma events page, retrying smaller: {}", e.getMessage());
+                    return Mono.delay(java.time.Duration.ofSeconds(1))
+                        .then(fetchEvents("/events/keyset?closed=false&limit=" + SMALL_PAGE + query));
                 });
+    }
+
+    /** Fetches these Gamma events, markets included. */
+    public Mono<List<Map<String, Object>>> fetchEventsByIds(List<String> ids) {
+        return fetchEvents("/events?limit=" + ids.size() + "&id=" + String.join("&id=", ids)).map(EventsPage::events);
     }
 
     /** Fetches one Gamma event by id, markets included (open or closed). Empty if unavailable. */

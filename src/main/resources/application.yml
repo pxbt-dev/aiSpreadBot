@@ -63,9 +63,10 @@ weather:
 # BTC Up/Down fair-price quoting (BtcFairValueStrategy). Paper only: it never places real orders.
 # Quotes Polymarket's 5m/15m "Bitcoin Up or Down" markets around N(d2) from the BTC feed below.
 btc-feed:
+  enabled: ${btc-fv.enabled}   # only the BTC strategy uses these prices
   sources: coinbase,binance,ccxt  # tried in order each second; Coinbase is USD like Chainlink BTC/USD; ccxt = median below
   ccxt:                        # multi-exchange BTC/USD reference via ccxt (cross-check + last-resort source)
-    enabled: true
+    enabled: ${btc-fv.enabled}
     exchanges: kraken,bitstamp,coinbaseexchange,gemini  # ccxt ids, all quote BTC/USD and serve US IPs
     symbol: BTC/USD
     poll-ms: 2000
@@ -74,7 +75,7 @@ btc-feed:
     max-divergence-bps: 25     # pause BTC quoting / skip the window open when primary is further off than this
     require-reference: false   # true = also pause when ccxt has no reference (fail closed)
 btc-fv:
-  enabled: true
+  enabled: false               # off: over 400 paper trades by Dec 25 2026 showed no edge
   periods: 5,15                # window lengths in minutes
   twap-window-seconds: 60      # markets settle on Chainlink's 60s TWAP; 0 = plain end price
   half-spread: 0.02            # maker quote = fair ∓ this, rounded to the tick
@@ -97,11 +98,14 @@ btc-fv:
 # Buys one side of EVERY outcome of a complete multi-outcome event when the asks plus taker fees
 # add up to less than the payout ($1 for all YES, N-1 for all NO). Augmented events (outcomes can
 # be added later / "Other") are skipped because the listed outcomes aren't a complete set.
+# Every deal seen is logged, bought or not: GET /api/neg-risk-arb/deals.
 neg-risk-arb:
   enabled: true
-  scan-ms: 120000            # full scan of open Gamma events every 2 min
-  max-pages: 50              # x20 events per page (1,000 events), parsed page by page
-  max-candidates: 20         # events near a lock at Gamma prices whose live books get checked
+  scan-ms: 120000            # re-check the known baskets every 2 min; all open events every 30 min
+  max-pages: 1500            # x20 events per page; a safety stop, there were ~11,000 open events in Dec 2026
+  max-candidates: 60         # events near a lock at Gamma prices whose live books get checked
+  max-payout-days: 90        # don't buy baskets that pay out later than this (they are still logged)
+  deal-log-path: data/neg-risk-deals.jsonl  # on the data volume, so it survives redeploys
   min-profit-per-unit: 0.01  # min locked $ per basket unit after fees
   max-basket-usd: 5.0
   max-bankroll-pct: 0.30

@@ -10,7 +10,7 @@ import java.util.List;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
-/** Weather Arb, Structural Arb and Gabagool are off unless switched on in application.yml. */
+/** Weather Arb, Structural Arb, Gabagool and the BTC strategy are off unless switched on in application.yml. */
 class DisabledStrategiesTest {
 
     private final PolymarketService polymarket = mock(PolymarketService.class);
@@ -64,5 +64,30 @@ class DisabledStrategiesTest {
         g.enabled = true;
         g.scanForArbPairs();
         verify(polymarket).fetchActiveMarkets();
+    }
+
+    @Test
+    void btcStrategyAndItsPriceFeedsAreOffInTheShippedConfig() throws Exception {
+        var yml = new org.springframework.boot.env.YamlPropertySourceLoader()
+            .load("app", new org.springframework.core.io.ClassPathResource("application.yml")).get(0);
+        org.springframework.core.env.StandardEnvironment env = new org.springframework.core.env.StandardEnvironment();
+        env.getPropertySources().addLast(yml);
+        org.junit.jupiter.api.Assertions.assertEquals("false", env.getProperty("btc-fv.enabled"));
+        org.junit.jupiter.api.Assertions.assertEquals("false", env.getProperty("btc-feed.enabled"));
+        org.junit.jupiter.api.Assertions.assertEquals("false", env.getProperty("btc-feed.ccxt.enabled"));
+    }
+
+    @Test
+    void btcPriceFeedDoesNotPollWhenOff() {
+        java.util.concurrent.atomic.AtomicInteger calls = new java.util.concurrent.atomic.AtomicInteger();
+        var web = org.springframework.web.reactive.function.client.WebClient.builder()
+            .exchangeFunction(r -> { calls.incrementAndGet(); return Mono.empty(); });
+        BtcPriceFeed feed = new BtcPriceFeed(web, "coinbase");
+        feed.enabled = false;
+        feed.poll();
+        org.junit.jupiter.api.Assertions.assertEquals(0, calls.get());
+        feed.enabled = true;
+        feed.poll();
+        org.junit.jupiter.api.Assertions.assertEquals(1, calls.get());
     }
 }
